@@ -1,0 +1,69 @@
+name: Windows (instaladores sin firmar)
+
+# Compila la app nativa Windows con Tauri y sube los instaladores
+# NSIS/MSI como artefactos. Sin certificado de firma de código,
+# Windows SmartScreen mostrará un aviso al instalar (ver README).
+# No usa secretos: la configuración pública de Supabase se lee de
+# variables del repositorio, opcionales.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'css/**'
+      - 'js/**'
+      - 'icons/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.toml') }}
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Generar iconos desde el SVG (no se guardan binarios en el repo)
+        shell: bash
+        run: |
+          npm install --no-save sharp
+          node -e "require('sharp')('icons/icon.svg').resize(1024,1024).png().toFile('icon-1024.png').then(()=>console.log('icon-1024.png listo'))"
+          npx tauri icon icon-1024.png
+
+      - name: Compilar instaladores
+        run: npx tauri build --bundles nsis,msi
+
+      - name: Subir instaladores
+        uses: actions/upload-artifact@v4
+        with:
+          name: meme-lokura-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error

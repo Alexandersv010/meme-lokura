@@ -1,0 +1,26 @@
+name: Pruebas
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Sintaxis JavaScript
+        run: |
+          for f in js/*.js sw.js scripts/*.mjs tests/*.js; do
+            node --check "$f"
+          done
+      - name: Pruebas de lógica
+        run: node tests/game-logic.test.js
