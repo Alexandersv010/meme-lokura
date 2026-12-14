@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","description":"Permisos mínimos de Meme lokura: eventos de deep link y abrir el navegador para el login con Google.","identifier":"default","permissions":["core:event:allow-listen","core:event:allow-unlisten","deep-link:default","opener:allow-open-url"],"windows":["main"]}

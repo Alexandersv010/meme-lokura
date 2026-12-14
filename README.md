@@ -1,0 +1,217 @@
+# Meme lokura 🤣
+
+Videojuego incremental en español sobre memes y frases virales: haz clic
+para crear memes, acumula **risas**, automatiza la producción con
+generadores, compra mejoras, desbloquea logros y frases, atrapa memes
+dorados y haz prestigio para ganar estrellas virales.
+
+Una sola base de código web (HTML/CSS/JavaScript sin dependencias) se
+empaqueta como:
+
+- 🌐 **Web / PWA** instalable en Windows y Android.
+- 🤖 **App nativa Android** con [Capacitor](https://capacitorjs.com).
+- 🪟 **App nativa Windows** con [Tauri 2](https://tauri.app).
+
+El progreso se guarda en el dispositivo y, opcionalmente, se comparte
+entre plataformas con **cuenta de Google** mediante
+[Supabase](https://supabase.com) (Auth + Postgres con Row Level
+Security). Sin configurar Supabase, el juego funciona 100 % en local y
+la partida se puede mover con un código exportable.
+
+> ⚠️ **Repositorio público**: este código no contiene secretos, claves
+> privadas ni datos personales. La única clave que puede aparecer en la
+> configuración es la clave **pública** `anon`/`publishable` de
+> Supabase, segura en el cliente porque la tabla de partidas está
+> protegida con RLS (cada jugador solo accede a su fila). La clave
+> `service_role` y cualquier otro secreto **nunca** deben subirse al
+> repositorio.
+
+## Jugar en local (web)
+
+Requisito: cualquier servidor estático. Por ejemplo, con Python:
+
+```bash
+python3 -m http.server 8000
+# abre http://localhost:8000
+```
+
+O con Node (sin instalar nada del juego):
+
+```bash
+npx serve .
+```
+
+Abrir `index.html` directamente también funciona, pero la PWA
+(instalación y modo sin conexión) necesita `https` o `localhost`.
+
+## Mecánicas
+
+- **Botón principal** con frases originales, caras cambiantes, números
+  flotantes, combo por clics rápidos (+1 % por combo, máx. +50 %) y
+  clics críticos (×7) desbloqueables.
+- **10 generadores** (amigo gracioso → fábrica de tendencias) con
+  costes crecientes y compra ×1/×10/×100/máxima.
+- **16 mejoras**: clic, generadores concretos, producción global,
+  críticos y ganancias sin conexión.
+- **14 logros** y **12 frases coleccionables** desbloqueables.
+- **Meme dorado** aleatorio: frenesí ×3 durante 20 s o risas al instante.
+- **Prestigio**: reinicia la partida a cambio de estrellas virales
+  (+10 % permanente cada una); conserva logros, frases y estadísticas.
+- **Guardado automático local**, ganancias sin conexión (50 % hasta
+  8 h de base, mejorable a 100 %/24 h), estadísticas y borrado de
+  partida con doble confirmación.
+- **Exportar/importar código** de partida como respaldo manual entre
+  dispositivos (con suma de comprobación para detectar códigos dañados).
+
+## Arquitectura
+
+```text
+index.html                  Interfaz (una página, responsive)
+css/styles.css              Estilos
+js/config.js                Configuración pública de Supabase (sin secretos)
+js/config.example.js        Ejemplo de configuración activada
+js/data.js                  Generadores, mejoras, logros y frases (originales)
+js/game-logic.js            Lógica pura del juego (probable con Node)
+js/save-adapter.js          Guardado local, código exportable y conflictos
+js/supabase-sync.js         Supabase Auth (Google, PKCE) + tabla de partidas
+js/app.js                   Interfaz, bucle principal y eventos
+manifest.webmanifest, sw.js PWA (instalable, sin conexión)
+icons/icon.svg              Icono vectorial (único gráfico; sin binarios)
+capacitor.config.json       App Android (Capacitor)
+src-tauri/                  App Windows (Tauri 2, Rust)
+supabase/schema.sql         Tabla game_saves + políticas RLS
+scripts/                    Build web, inyección de config, parche Android
+.github/workflows/          CI: pruebas, APK Android, instaladores Windows
+tests/game-logic.test.js    Pruebas con Node (sin dependencias)
+```
+
+La lógica (`game-logic.js`) no toca el DOM ni el almacenamiento, y el
+guardado está detrás de un adaptador: local siempre, nube opcional.
+
+## Progreso compartido con Google (Supabase)
+
+Estado: el adaptador está implementado, pero **requiere que crees tu
+proyecto de Supabase**; hasta entonces la app funciona en local y el
+botón de inicio de sesión permanece oculto.
+
+### Pasos para Alex
+
+1. **Crear el proyecto** en [supabase.com](https://supabase.com)
+   (plan gratuito suficiente) y anotar de *Project Settings → API*:
+   la URL del proyecto y la clave pública `anon`/`publishable`.
+2. **Crear la tabla**: en *SQL Editor*, pega y ejecuta
+   [`supabase/schema.sql`](supabase/schema.sql). Crea `game_saves` con
+   Row Level Security: cada usuario solo lee/escribe su propia fila.
+3. **Google como proveedor**: en *Authentication → Providers → Google*,
+   actívalo. Necesitas un cliente OAuth de Google:
+   - En [Google Cloud Console](https://console.cloud.google.com) crea
+     un proyecto, configura la pantalla de consentimiento OAuth y crea
+     credenciales *OAuth 2.0 → Aplicación web*.
+   - Como URI de redirección autorizado pon
+     `https://TU-PROYECTO.supabase.co/auth/v1/callback`.
+   - Copia el *Client ID* y el *Client Secret* en Supabase.
+     El secreto de Google se queda en Supabase/Google: **no** va al repo.
+4. **URLs de retorno**: en *Authentication → URL Configuration* añade
+   a *Redirect URLs*:
+   - La URL donde publiques la web (p. ej. GitHub Pages), si la usas.
+   - `app.memelokura://auth-callback` (Android)
+   - `memelokura://auth-callback` (Windows)
+5. **Configurar la app**, una de estas dos vías:
+   - Editar `js/config.js`: `enabled: true`, `url` y `anonKey`
+     (clave pública; ver `js/config.example.js`). Al ser un repo
+     público es aceptable porque RLS protege los datos, pero si
+     prefieres no versionarla, usa la siguiente vía.
+   - Variables de GitHub Actions: en el repo, *Settings → Secrets and
+     variables → Actions → Variables*, crea `SUPABASE_URL` y
+     `SUPABASE_ANON_KEY`. Los workflows las inyectan al compilar con
+     `scripts/inject-config.mjs` sin tocar el código.
+6. **Probar**: abre el juego, pestaña *Partida → Iniciar sesión con
+   Google*. Al volver, la partida se sincroniza; repite en el otro
+   dispositivo con la misma cuenta.
+
+### Cómo sincroniza
+
+- Sesión de Supabase Auth con flujo OAuth + **PKCE** (sin librerías,
+  llamadas REST directas). En Android/Windows el login se abre en el
+  navegador del sistema y vuelve a la app por **deep link**
+  (`app.memelokura://` / `memelokura://`).
+- Una fila por jugador en `game_saves` con la partida en JSON, su
+  revisión y la marca temporal del último cambio.
+- Subida automática unos segundos después de jugar y al ocultar/cerrar
+  la app; descarga al abrir y al volver a primer plano.
+- **Conflictos**: gana la partida con marca temporal más reciente
+  (tolerancia de 2 min por relojes); si ambas cambiaron desde la
+  última sincronización casi a la vez, el juego pregunta qué partida
+  conservar mostrando las risas históricas de cada una.
+- Cerrar sesión no borra la partida local.
+
+## App Android (Capacitor)
+
+Requisitos locales: Node 20+, JDK 17 y Android Studio/SDK.
+
+```bash
+npm install
+npm run build:web
+npx cap add android          # solo la primera vez
+node scripts/patch-android-manifest.mjs   # deep link de Google
+npx cap sync android
+cd android && ./gradlew assembleDebug
+# APK en android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Instala el APK en el móvil (permite «instalar apps desconocidas» para
+tu explorador de archivos). En GitHub, el workflow **Android (APK
+debug)** hace todo esto y deja el APK como artefacto descargable
+(*Actions → ejecución → Artifacts*).
+
+**Firma**: el APK *debug* sirve para probar e instalar manualmente,
+pero no para Google Play. Para publicar hará falta generar un
+*keystore* de release (guardarlo fuera del repo, con su contraseña en
+un gestor de secretos) y compilar `assembleRelease`/`bundleRelease`
+firmado; si se pierde el keystore no se podrá actualizar la app en Play.
+
+## App Windows (Tauri)
+
+Requisitos locales: Node 20+, Rust estable y las
+[dependencias de Tauri para Windows](https://tauri.app/start/prerequisites/)
+(WebView2 y herramientas de compilación de Visual Studio).
+
+```bash
+npm install
+npm install --no-save sharp
+node -e "require('sharp')('icons/icon.svg').resize(1024,1024).png().toFile('icon-1024.png')"
+npx tauri icon icon-1024.png   # genera src-tauri/icons (no se versionan)
+npm run windows:dev            # ejecutar en desarrollo
+npm run windows:build          # instaladores NSIS + MSI
+# Instaladores en src-tauri/target/release/bundle/
+```
+
+En GitHub, el workflow **Windows (instaladores sin firmar)** genera
+los iconos, compila y deja los instaladores como artefactos.
+
+**Firma**: sin certificado de firma de código, los instaladores van
+sin firmar y Windows SmartScreen mostrará «Windows protegió tu PC»
+(hay que pulsar *Más información → Ejecutar de todas formas*). Para
+distribuir en serio hará falta un certificado de firma de código
+(OV/EV) o publicar en Microsoft Store, que firma por ti.
+
+## Pruebas
+
+```bash
+node tests/game-logic.test.js   # o: npm test
+for f in js/*.js sw.js scripts/*.mjs; do node --check "$f"; done
+```
+
+Cubren compras, costes crecientes, mejoras, ganancias offline,
+prestigio, logros/frases, exportar/importar código, resolución de
+conflictos de sincronización y formato de números.
+
+## Seguridad y repo público
+
+- Sin secretos en el código: solo configuración pública de ejemplo.
+- La clave `anon`/`publishable` de Supabase es pública por diseño;
+  la seguridad real la dan las políticas RLS de `supabase/schema.sql`.
+- Nunca subas: `service_role` key, secreto OAuth de Google, keystore
+  Android, certificados de firma ni archivos `.env` con valores reales
+  (usa `.env.example` como plantilla).
+- Los workflows no usan secretos; solo variables públicas opcionales.

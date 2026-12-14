@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Meme lokura">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff5d8f"/>
+      <stop offset="0.55" stop-color="#a855f7"/>
+      <stop offset="1" stop-color="#4cc9f0"/>
+    </linearGradient>
+    <radialGradient id="face" cx="0.38" cy="0.32" r="0.85">
+      <stop offset="0" stop-color="#ffe29a"/>
+      <stop offset="0.55" stop-color="#ffd23f"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="168" fill="url(#face)"/>
+  <!-- Ojos cerrados de risa -->
+  <path d="M150 225 q32 -34 64 0" fill="none" stroke="#5b3a00" stroke-width="20" stroke-linecap="round"/>
+  <path d="M298 225 q32 -34 64 0" fill="none" stroke="#5b3a00" stroke-width="20" stroke-linecap="round"/>
+  <!-- Boca abierta riendo -->
+  <path d="M158 292 q98 96 196 0 q-14 84 -98 84 q-84 0 -98 -84 Z" fill="#5b3a00"/>
+  <path d="M205 350 q51 30 102 0 q-10 26 -51 26 q-41 0 -51 -26 Z" fill="#ff5d8f"/>
+  <!-- Lágrimas de risa -->
+  <path d="M118 262 q-26 40 0 58 q26 -18 0 -58 Z" fill="#4cc9f0"/>
+  <path d="M394 262 q26 40 0 58 q-26 -18 0 -58 Z" fill="#4cc9f0"/>
+</svg>

@@ -1,0 +1,6 @@
+# Dependencias y salidas de empaquetado futuro (Capacitor/Tauri/Electron)
+node_modules/
+dist/
+build/
+*.log
+.DS_Store
