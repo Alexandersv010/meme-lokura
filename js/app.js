@@ -1,5 +1,5 @@
 /*
- * Meme lokura v0.6.1 — mundo 3D en primera persona (Three.js).
+ * Meme lokura v0.7.0 — mundo 3D en primera persona (Three.js).
  *
  * Recoges memes en campos temáticos, los llevas en la mochila a
  * La Redacción (hub central) y los publicas por risas. Herramientas
@@ -446,7 +446,7 @@ function drawRecreation(g, w, h, kind) {
     label('👉 ¡Lo nuevo!', w * 0.68, h * 0.75, 38, '#5a3a00');
   } else if (kind === 'esto-bien') {
     g.fillStyle = '#7a2d12'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 26; i += 1) {
+    for (let i = 0; i < detailCount(w, 44); i += 1) {
       const x = (i * 67) % w; const y = h - ((i * 41) % 150);
       g.fillStyle = i % 2 ? '#ff8c42' : '#ffd166';
       g.beginPath();
@@ -942,7 +942,7 @@ function texDim(scale) {
 }
 function registerTexture(tex) {
   const high = (builtQuality || effectiveQuality()) === 'high';
-  tex.anisotropy = high ? 8 : 2;
+  tex.anisotropy = high ? 12 : 2;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -1019,7 +1019,14 @@ function wrapped(g, w, h, x, y, draw, margin) {
   if (y > h - m) ys.push(-h);
   xs.forEach((dx) => ys.forEach((dy) => draw(x + dx, y + dy)));
 }
+// Densidad de detalle según resolución: en Alta (1024) el mismo
+// pintor genera ~2x motivos finos; en Baja (256) la mitad, para
+// que arranque y memoria se mantengan ligeros en móvil.
+function detailCount(w, count) {
+  return Math.max(1, Math.round(count * clamp(w / 512, 0.45, 2.2)));
+}
 function speckle(g, w, h, rng, count, colors, rMin, rMax, alpha) {
+  count = detailCount(w, count);
   for (let i = 0; i < count; i += 1) {
     const x = rng() * w; const y = rng() * h;
     const r = rMin + rng() * (rMax - rMin);
@@ -1032,6 +1039,7 @@ function speckle(g, w, h, rng, count, colors, rMin, rMax, alpha) {
   g.globalAlpha = 1;
 }
 function blotches(g, w, h, rng, count, colors, rMin, rMax, alpha) {
+  count = detailCount(w, Math.round(count * 1.5));
   for (let i = 0; i < count; i += 1) {
     const x = rng() * w; const y = rng() * h;
     const rx = rMin + rng() * (rMax - rMin);
@@ -1046,6 +1054,7 @@ function blotches(g, w, h, rng, count, colors, rMin, rMax, alpha) {
   g.globalAlpha = 1;
 }
 function scratches(g, w, h, rng, count, color, alpha) {
+  count = detailCount(w, Math.round(count * 1.6));
   g.strokeStyle = color;
   g.lineWidth = Math.max(1, w / 512);
   for (let i = 0; i < count; i += 1) {
@@ -1072,6 +1081,68 @@ function rivets(g, w, h, color) {
   });
 }
 
+// Capas extra de detalle (v0.7.0): variación macro que rompe la
+// repetición, grano fino y suciedad/desgaste sutil. Todo envuelto
+// (sin costuras) salvo el viñeteado, que solo va en superficies
+// no repetidas (opts.vignette) como AO pintada en bordes.
+function detailLayers(g, w, h, rng, base, opts) {
+  const o = opts || {};
+  blotches(g, w, h, rng, o.macro === undefined ? 16 : o.macro,
+    [shade(base, 0.82), shade(base, 1.16), shade(base, 0.92)],
+    w * 0.08, w * 0.3, o.macroAlpha === undefined ? 0.16 : o.macroAlpha);
+  speckle(g, w, h, rng, o.grain === undefined ? 900 : o.grain,
+    [shade(base, 0.72), shade(base, 1.28), shade(base, 0.88)],
+    0.5, 1.7, 0.32);
+  if (o.grime) {
+    blotches(g, w, h, rng, 10, ['#3a2c1c', shade(base, 0.55)],
+      w * 0.03, w * 0.11, 0.14);
+    // Chorretones verticales de suciedad.
+    for (let i = 0; i < detailCount(w, 14); i += 1) {
+      const x = rng() * w; const y = rng() * h * 0.6;
+      const len = h * (0.1 + rng() * 0.3);
+      const grad = g.createLinearGradient(0, y, 0, y + len);
+      grad.addColorStop(0, 'rgba(40,30,20,0.20)');
+      grad.addColorStop(1, 'rgba(40,30,20,0)');
+      g.fillStyle = grad;
+      wrapped(g, w, h, x, y, (px, py) => {
+        g.fillRect(px, py, Math.max(2, w * 0.012), len);
+      });
+    }
+  }
+  if (o.vignette) {
+    const vg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.32,
+      w / 2, h / 2, Math.max(w, h) * 0.72);
+    vg.addColorStop(0, 'rgba(20,12,30,0)');
+    vg.addColorStop(1, 'rgba(20,12,30,' + o.vignette + ')');
+    g.fillStyle = vg; g.fillRect(0, 0, w, h);
+    const baseGrad = g.createLinearGradient(0, h * 0.72, 0, h);
+    baseGrad.addColorStop(0, 'rgba(20,12,30,0)');
+    baseGrad.addColorStop(1, 'rgba(20,12,30,' + (o.vignette * 0.9) + ')');
+    g.fillStyle = baseGrad; g.fillRect(0, h * 0.72, w, h * 0.28);
+  }
+}
+// Mapa de rugosidad procedural compartido (una sola textura gris
+// con manchas): los brillos varían por la superficie en vez de
+// ser uniformes. Se clona con el repeat de cada material.
+function roughnessTexture(map) {
+  const base = cachedTexture('rough-noise', (g, w, h) => {
+    const rng = mulberry32(seedFrom('rough-noise'));
+    g.fillStyle = '#b8b8b8'; g.fillRect(0, 0, w, h);
+    blotches(g, w, h, rng, 42, ['#8a8a8a', '#dcdcdc', '#a4a4a4', '#767676'],
+      w * 0.04, w * 0.2, 0.55);
+    speckle(g, w, h, rng, 1400, ['#909090', '#e4e4e4'], 0.6, 2.2, 0.4);
+    scratches(g, w, h, rng, 30, '#6e6e6e', 0.35);
+  }, { repeat: true });
+  const clone = base.clone();
+  clone.colorSpace = THREE.NoColorSpace;
+  clone.wrapS = THREE.RepeatWrapping;
+  clone.wrapT = THREE.RepeatWrapping;
+  if (map && map.repeat) clone.repeat.copy(map.repeat);
+  if (map && map.offset) clone.offset.copy(map.offset);
+  clone.needsUpdate = true;
+  return registerTexture(clone);
+}
+
 // --- Pintores de superficie reutilizables ---
 function paintWood(base, vertical) {
   return (g, w, h) => {
@@ -1085,7 +1156,7 @@ function paintWood(base, vertical) {
       else g.fillRect(0, p * h / planks, w, h / planks);
     }
     // Vetas onduladas a lo largo de cada tabla.
-    for (let i = 0; i < 90; i += 1) {
+    for (let i = 0; i < detailCount(w, 170); i += 1) {
       const pos = rng() * (vertical ? w : h);
       const amp = 1 + rng() * 3;
       const phase = rng() * Math.PI * 2;
@@ -1102,7 +1173,7 @@ function paintWood(base, vertical) {
       g.stroke();
     }
     // Nudos y juntas entre tablas.
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 9; i += 1) {
       const x = rng() * w; const y = rng() * h;
       wrapped(g, w, h, x, y, (px, py) => {
         for (let r = 4; r >= 1; r -= 1) {
@@ -1118,13 +1189,27 @@ function paintWood(base, vertical) {
       if (vertical) g.fillRect(p * w / planks - 1, 0, 2, h);
       else g.fillRect(0, p * h / planks - 1, w, 2);
     }
-    speckle(g, w, h, rng, 260, [shade(base, 0.7), shade(base, 1.25)], 0.6, 2, 0.3);
+    // Grietas cortas, clavos en las juntas y desgaste de bordes.
+    scratches(g, w, h, rng, 26, shade(base, 0.42), 0.4);
+    for (let p = 0; p < planks; p += 1) {
+      [0.06, 0.94].forEach((f) => {
+        const x = vertical ? (p + 0.5) * w / planks : w * f;
+        const y = vertical ? h * f : (p + 0.5) * h / planks;
+        g.fillStyle = 'rgba(35,25,18,0.85)';
+        g.beginPath(); g.arc(x, y, Math.max(1.6, w * 0.008), 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(255,240,210,0.5)';
+        g.beginPath();
+        g.arc(x - w * 0.003, y - w * 0.003, Math.max(0.8, w * 0.0035), 0, Math.PI * 2);
+        g.fill();
+      });
+    }
+    detailLayers(g, w, h, rng, base, { grain: 700, grime: true });
   };
 }
 function paintBark(g, w, h) {
   const rng = mulberry32(seedFrom('bark'));
   g.fillStyle = '#6e4f30'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 70; i += 1) {
+  for (let i = 0; i < detailCount(w, 120); i += 1) {
     const x = rng() * w;
     const width = w * (0.02 + rng() * 0.05);
     g.fillStyle = shade('#6e4f30', 0.55 + rng() * 0.8, 0.75);
@@ -1140,13 +1225,15 @@ function paintBark(g, w, h) {
       g.closePath(); g.fill();
     });
   }
-  speckle(g, w, h, rng, 300, ['#4c3520', '#8a6a42', '#5d7a3a'], 0.8, 3, 0.4);
+  speckle(g, w, h, rng, 700, ['#4c3520', '#8a6a42', '#5d7a3a', '#a8845c'], 0.8, 3, 0.45);
+  scratches(g, w, h, rng, 40, '#3c2814', 0.5);
+  detailLayers(g, w, h, rng, '#6e4f30', { grain: 500, grime: true });
 }
 function paintLeaves(g, w, h) {
   // Base clara: el color de instancia de cada árbol tiñe la copa.
   const rng = mulberry32(seedFrom('leaves'));
   g.fillStyle = '#cfe0bd'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 650; i += 1) {
+  for (let i = 0; i < detailCount(w, 1300); i += 1) {
     const x = rng() * w; const y = rng() * h;
     const r = w * (0.016 + rng() * 0.03);
     const rot = rng() * Math.PI;
@@ -1159,7 +1246,9 @@ function paintLeaves(g, w, h) {
     });
   }
   g.globalAlpha = 1;
-  blotches(g, w, h, rng, 26, ['#7d9c62', '#e4f0d2'], w * 0.05, w * 0.13, 0.28);
+  blotches(g, w, h, rng, 40, ['#7d9c62', '#e4f0d2', '#5d7c48'], w * 0.05, w * 0.15, 0.34);
+  // Puntas de luz y sombras profundas entre hojas.
+  speckle(g, w, h, rng, 500, ['#f4ffd8', '#4c6a38'], 0.8, 2.6, 0.5);
 }
 function paintMetalPaint(base, accent) {
   return (g, w, h) => {
@@ -1182,24 +1271,45 @@ function paintMetalPaint(base, accent) {
       g.fillStyle = shade(accent, 0.65);
       g.fillRect(0, h * 0.87, w, h * 0.025);
     }
+    // Juntas verticales de panel, rejilla de ventilación y placa.
+    g.strokeStyle = shade(base, 0.55, 0.55);
+    g.lineWidth = Math.max(1.5, w / 260);
+    [0.3, 0.7].forEach((fx) => {
+      g.beginPath(); g.moveTo(w * fx, h * 0.045); g.lineTo(w * fx, h * 0.955); g.stroke();
+    });
+    g.fillStyle = shade(base, 0.42, 0.8);
+    for (let i = 0; i < 5; i += 1) {
+      g.beginPath();
+      g.roundRect(w * 0.1, h * (0.1 + i * 0.045), w * 0.16, h * 0.022, h * 0.011);
+      g.fill();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.82)';
+    g.beginPath(); g.roundRect(w * 0.72, h * 0.1, w * 0.19, h * 0.13, w * 0.015); g.fill();
+    g.fillStyle = shade(base, 0.6, 0.9);
+    g.fillRect(w * 0.745, h * 0.135, w * 0.14, h * 0.02);
+    g.fillRect(w * 0.745, h * 0.17, w * 0.1, h * 0.02);
     rivets(g, w, h, base);
-    scratches(g, w, h, rng, 34, '#ffffff', 0.22);
-    scratches(g, w, h, rng, 22, shade(base, 0.4), 0.3);
-    speckle(g, w, h, rng, 220, [shade(base, 0.7), shade(base, 1.3)], 0.6, 2.2, 0.3);
-    blotches(g, w, h, rng, 12, [shade(base, 0.6)], w * 0.04, w * 0.12, 0.16);
+    scratches(g, w, h, rng, 60, '#ffffff', 0.26);
+    scratches(g, w, h, rng, 40, shade(base, 0.35), 0.36);
+    // Óxido sutil y desconchones en bordes.
+    blotches(g, w, h, rng, 14, ['#9a5a30', '#7a4426'], w * 0.015, w * 0.06, 0.3);
+    speckle(g, w, h, rng, 500, [shade(base, 0.65), shade(base, 1.35), '#c8ccd4'], 0.6, 2.2, 0.38);
+    detailLayers(g, w, h, rng, base, { grain: 450, grime: true, vignette: 0.16 });
   };
 }
 function paintBrushedMetal(base) {
   return (g, w, h) => {
     const rng = mulberry32(seedFrom('brushed' + base));
     g.fillStyle = base; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 420; i += 1) {
+    for (let i = 0; i < detailCount(w, 900); i += 1) {
       const y = rng() * h;
       g.strokeStyle = shade(base, rng() < 0.5 ? 0.72 : 1.35, 0.28);
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + (rng() - 0.5) * 3); g.stroke();
     }
-    blotches(g, w, h, rng, 10, [shade(base, 0.75), shade(base, 1.2)], w * 0.05, w * 0.14, 0.18);
+    blotches(g, w, h, rng, 18, [shade(base, 0.7), shade(base, 1.28)], w * 0.05, w * 0.16, 0.24);
+    scratches(g, w, h, rng, 26, '#ffffff', 0.2);
+    detailLayers(g, w, h, rng, base, { grain: 350, macroAlpha: 0.1 });
   };
 }
 function paintPlastic(base) {
@@ -1209,8 +1319,19 @@ function paintPlastic(base) {
     grad.addColorStop(0, shade(base, 1.16));
     grad.addColorStop(1, shade(base, 0.84));
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, rng, 900, [shade(base, 0.88), shade(base, 1.14)], 0.5, 1.6, 0.35);
-    scratches(g, w, h, rng, 16, '#ffffff', 0.16);
+    // Nervios moldeados tenues y banda de brillo.
+    for (let i = 0; i < 6; i += 1) {
+      g.fillStyle = shade(base, i % 2 ? 1.1 : 0.9, 0.28);
+      g.fillRect(0, h * (0.08 + i * 0.16), w, h * 0.045);
+    }
+    const shine = g.createLinearGradient(0, 0, w, 0);
+    shine.addColorStop(0, 'rgba(255,255,255,0)');
+    shine.addColorStop(0.3, 'rgba(255,255,255,0.20)');
+    shine.addColorStop(0.5, 'rgba(255,255,255,0)');
+    g.fillStyle = shine; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, rng, 1600, [shade(base, 0.84), shade(base, 1.2)], 0.5, 1.6, 0.4);
+    scratches(g, w, h, rng, 34, '#ffffff', 0.2);
+    detailLayers(g, w, h, rng, base, { grain: 400, macroAlpha: 0.12, vignette: 0.12 });
   };
 }
 function paintFabric(base, stitch) {
@@ -1226,7 +1347,20 @@ function paintFabric(base, stitch) {
       g.fillStyle = shade(base, (x / step) % 2 ? 1.08 : 0.92, 0.35);
       g.fillRect(x, 0, step / 2, h);
     }
-    blotches(g, w, h, rng, 14, [shade(base, 0.78), shade(base, 1.18)], w * 0.05, w * 0.15, 0.2);
+    blotches(g, w, h, rng, 22, [shade(base, 0.72), shade(base, 1.24)], w * 0.05, w * 0.17, 0.26);
+    // Pliegues diagonales suaves y pelusa.
+    for (let i = 0; i < 7; i += 1) {
+      const x = (i / 7) * w * 1.4 - w * 0.2;
+      const fold = g.createLinearGradient(x, 0, x + w * 0.16, 0);
+      fold.addColorStop(0, 'rgba(0,0,0,0)');
+      fold.addColorStop(0.5, 'rgba(0,0,0,0.16)');
+      fold.addColorStop(0.72, 'rgba(255,255,255,0.13)');
+      fold.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = fold;
+      g.save(); g.translate(w / 2, h / 2); g.rotate(0.35);
+      g.fillRect(x - w / 2, -h, w * 0.16, h * 2); g.restore();
+    }
+    speckle(g, w, h, rng, 1100, [shade(base, 0.8), shade(base, 1.3)], 0.5, 1.5, 0.35);
     if (stitch) {
       g.strokeStyle = stitch;
       g.lineWidth = Math.max(2, w / 180);
@@ -1265,6 +1399,19 @@ function paintCardboard(g, w, h) {
   g.strokeStyle = 'rgba(90,70,50,0.55)';
   g.lineWidth = Math.max(2, w / 220);
   g.strokeRect(w * 0.03, h * 0.03, w * 0.94, h * 0.94);
+  // Sello «frágil», flechas y rozaduras de almacén.
+  g.save();
+  g.translate(w * 0.78, h * 0.72); g.rotate(-0.18);
+  g.strokeStyle = 'rgba(178,52,40,0.75)';
+  g.lineWidth = Math.max(2, w * 0.008);
+  g.strokeRect(-w * 0.13, -h * 0.07, w * 0.26, h * 0.14);
+  g.fillStyle = 'rgba(178,52,40,0.8)';
+  g.font = '800 ' + Math.round(w * 0.045) + 'px system-ui, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('FRÁGIL 😂', 0, 0);
+  g.restore();
+  scratches(g, w, h, rng, 30, '#8f6534', 0.35);
+  detailLayers(g, w, h, rng, '#c08b4e', { grain: 600, grime: true, vignette: 0.18 });
 }
 function paintBrick(g, w, h) {
   const rng = mulberry32(seedFrom('brick'));
@@ -1285,10 +1432,25 @@ function paintBrick(g, w, h) {
       g.fillRect(x + bw * 0.08, r * bh + bh * 0.14, bw * 0.84, bh * 0.16);
       g.fillStyle = shade(tone, 0.72, 0.5);
       g.fillRect(x + bw * 0.08, r * bh + bh * 0.72, bw * 0.84, bh * 0.14);
+      // Variación interna de cada ladrillo (cocido irregular).
+      g.fillStyle = shade(tone, 0.82 + rng() * 0.4, 0.35);
+      g.beginPath();
+      g.ellipse(x + bw * (0.25 + rng() * 0.5), r * bh + bh * 0.5,
+        bw * 0.22, bh * 0.24, 0, 0, Math.PI * 2);
+      g.fill();
+      if (rng() < 0.16) { // ladrillo quemado ocasional
+        g.fillStyle = 'rgba(70,36,26,0.4)';
+        g.beginPath();
+        g.roundRect(x + bw * 0.045, r * bh + bh * 0.09, bw * 0.91, bh * 0.82, bh * 0.12);
+        g.fill();
+      }
     }
   }
-  speckle(g, w, h, rng, 900, ['#a85434', '#e8a878', '#f0e2cc'], 0.6, 2.4, 0.35);
-  blotches(g, w, h, rng, 12, ['#b8a888'], w * 0.05, w * 0.14, 0.16);
+  speckle(g, w, h, rng, 2200, ['#a85434', '#e8a878', '#f0e2cc', '#8a4630'], 0.6, 2.4, 0.42);
+  blotches(g, w, h, rng, 20, ['#b8a888', '#9a8a72'], w * 0.05, w * 0.16, 0.2);
+  // Musgo y salitre en juntas.
+  speckle(g, w, h, rng, 260, ['#7d9c62', '#ffffff'], 0.7, 2.2, 0.4);
+  detailLayers(g, w, h, rng, '#c96f4a', { grain: 500, grime: true, macroAlpha: 0.12 });
 }
 function paintRoofTiles(g, w, h) {
   const rng = mulberry32(seedFrom('roof'));
@@ -1307,11 +1469,23 @@ function paintRoofTiles(g, w, h) {
       g.beginPath();
       g.roundRect(x + 1, r * th, tw - 2, th * 1.12, tw * 0.32);
       g.fill();
-      g.fillStyle = 'rgba(60,24,8,0.45)';
-      g.fillRect(x, (r + 1) * th - th * 0.14, tw, th * 0.14);
+      g.fillStyle = 'rgba(60,24,8,0.55)';
+      g.fillRect(x, (r + 1) * th - th * 0.16, tw, th * 0.16);
+      // Borde inferior de la teja con luz y sombra propia.
+      g.fillStyle = shade(tone, 1.3, 0.6);
+      g.fillRect(x + tw * 0.08, (r + 1) * th - th * 0.2, tw * 0.84, th * 0.045);
+      if (rng() < 0.2) { // teja musgosa o agrietada
+        g.fillStyle = 'rgba(110,140,80,0.35)';
+        g.beginPath();
+        g.ellipse(x + tw * (0.3 + rng() * 0.4), r * th + th * 0.6,
+          tw * 0.2, th * 0.22, 0, 0, Math.PI * 2);
+        g.fill();
+      }
     }
   }
-  speckle(g, w, h, rng, 500, ['#8f3f1c', '#f0a060'], 0.6, 2.2, 0.3);
+  speckle(g, w, h, rng, 1300, ['#8f3f1c', '#f0a060', '#7d9c62'], 0.6, 2.2, 0.38);
+  scratches(g, w, h, rng, 22, '#6e3012', 0.4);
+  detailLayers(g, w, h, rng, '#c9612e', { grain: 500, grime: true, macroAlpha: 0.14 });
 }
 function paintTire(g, w, h) {
   const rng = mulberry32(seedFrom('tire'));
@@ -1329,7 +1503,8 @@ function paintTire(g, w, h) {
   g.fillStyle = 'rgba(0,0,0,0.55)';
   g.fillRect(0, h * 0.06, w, h * 0.07);
   g.fillRect(0, h * 0.87, w, h * 0.07);
-  speckle(g, w, h, rng, 500, ['#454552', '#17171e'], 0.6, 2, 0.4);
+  speckle(g, w, h, rng, 1100, ['#454552', '#17171e', '#5d5648'], 0.6, 2, 0.45);
+  scratches(g, w, h, rng, 24, '#55555f', 0.35);
 }
 function paintSkin(g, w, h) {
   const rng = mulberry32(seedFrom('skin'));
@@ -1337,8 +1512,18 @@ function paintSkin(g, w, h) {
   grad.addColorStop(0, '#f7c79b');
   grad.addColorStop(1, '#e8a878');
   g.fillStyle = grad; g.fillRect(0, 0, w, h);
-  speckle(g, w, h, rng, 420, ['#e09a68', '#ffd9b0', '#d88a58'], 0.5, 1.8, 0.3);
-  blotches(g, w, h, rng, 8, ['#eeb088'], w * 0.06, w * 0.16, 0.25);
+  speckle(g, w, h, rng, 1200, ['#e09a68', '#ffd9b0', '#d88a58'], 0.5, 1.6, 0.34);
+  blotches(g, w, h, rng, 14, ['#eeb088', '#e29a72'], w * 0.06, w * 0.18, 0.28);
+  // Pliegues tenues y pecas.
+  g.strokeStyle = 'rgba(160,96,58,0.35)';
+  for (let i = 0; i < detailCount(w, 22); i += 1) {
+    const y = rng() * h; const x = rng() * w;
+    g.lineWidth = Math.max(1, w / 420);
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + w * 0.08, y + (rng() - 0.5) * 8, x + w * 0.17, y);
+    g.stroke();
+  }
+  speckle(g, w, h, rng, 90, ['#b87448'], 0.7, 1.6, 0.55);
 }
 
 // Material con textura procedural cacheado por clave.
@@ -1359,8 +1544,17 @@ function surfaceMaterial(key, draw, opts) {
     };
     if (o.bump !== 0) {
       params.bumpMap = bumpTexture(map);
-      params.bumpScale = (o.bump === undefined ? 0.6 : o.bump) * 0.4;
+      params.bumpScale = (o.bump === undefined ? 0.6 : o.bump) * 0.68;
     }
+    // Rugosidad variable: brillos irregulares en metal/plástico/
+    // cristal y desgaste mate en el resto (v0.7.0).
+    if (o.roughVar !== false &&
+        (params.metalness > 0.2 || o.clearcoat || o.roughVar)) {
+      params.roughnessMap = roughnessTexture(map);
+      params.roughness = Math.min(1, params.roughness * 1.35 + 0.12);
+    }
+    params.envMapIntensity = o.env === undefined
+      ? (params.metalness > 0.4 ? 1.2 : 0.55) : o.env;
     if (o.emissive !== undefined) {
       params.emissive = o.emissive;
       params.emissiveIntensity = o.emissiveIntensity || 1;
@@ -1393,7 +1587,8 @@ function groundMaterial(kind, widthM, depthM, tileM, extra) {
   const map = repeatTexture(base, widthM / tileM, depthM / tileM);
   const params = Object.assign({
     map, roughness: 0.96, metalness: 0.0,
-    bumpMap: bumpTexture(map), bumpScale: 0.35
+    bumpMap: bumpTexture(map), bumpScale: 0.6,
+    roughnessMap: roughnessTexture(map), envMapIntensity: 0.4
   }, extra || {});
   return new THREE.MeshStandardMaterial(params);
 }
@@ -1404,8 +1599,8 @@ const GROUND_PAINTERS = {
   foro: (g, w, h) => { // hierba y tierra del foro perdido
     const rng = mulberry32(seedFrom('ground-foro'));
     g.fillStyle = '#c9d4b4'; g.fillRect(0, 0, w, h);
-    blotches(g, w, h, rng, 34, ['#a8b48c', '#dbe4c4', '#b39a72'], w * 0.05, w * 0.17, 0.4);
-    for (let i = 0; i < 2600; i += 1) {
+    blotches(g, w, h, rng, 52, ['#a8b48c', '#dbe4c4', '#b39a72', '#93a878', '#c2a87e'], w * 0.04, w * 0.2, 0.46);
+    for (let i = 0; i < detailCount(w, 5200); i += 1) {
       const x = rng() * w; const y = rng() * h;
       const len = h * (0.012 + rng() * 0.025);
       g.strokeStyle = ['#7d9c62', '#93b274', '#c2d4a4', '#6d8c54'][Math.floor(rng() * 4)];
@@ -1420,8 +1615,11 @@ const GROUND_PAINTERS = {
       });
     }
     g.globalAlpha = 1;
-    speckle(g, w, h, rng, 130, ['#ffffff', '#f4e6a0', '#e8b4d8'], 1, 3, 0.8);
-    speckle(g, w, h, rng, 500, ['#8a7a58', '#6d8c54'], 0.6, 2.4, 0.4);
+    speckle(g, w, h, rng, 260, ['#ffffff', '#f4e6a0', '#e8b4d8', '#ffb8a0'], 1, 3.2, 0.85);
+    speckle(g, w, h, rng, 1200, ['#8a7a58', '#6d8c54', '#5d7c48'], 0.6, 2.4, 0.45);
+    // Piedrecillas y hojas caídas.
+    speckle(g, w, h, rng, 180, ['#b8b0a0', '#d8a860', '#a86848'], 1.2, 3.4, 0.7);
+    detailLayers(g, w, h, rng, '#a8b48c', { grain: 700, macro: 20, macroAlpha: 0.18 });
   },
   whatsapp: (g, w, h) => { // baldosas de chat
     const rng = mulberry32(seedFrom('ground-whatsapp'));
@@ -1431,6 +1629,24 @@ const GROUND_PAINTERS = {
       for (let c = 0; c < tiles; c += 1) {
         g.fillStyle = (r + c) % 2 ? '#d2e0d0' : '#e6efe2';
         g.fillRect(c * t, r * t, t, t);
+        // Bisel de baldosa: luz arriba/izquierda, sombra abajo.
+        g.fillStyle = 'rgba(255,255,255,0.5)';
+        g.fillRect(c * t, r * t, t, t * 0.035);
+        g.fillRect(c * t, r * t, t * 0.035, t);
+        g.fillStyle = 'rgba(70,100,80,0.35)';
+        g.fillRect(c * t, (r + 1) * t - t * 0.045, t, t * 0.045);
+        g.fillRect((c + 1) * t - t * 0.045, r * t, t * 0.045, t);
+        if ((r * tiles + c) % 5 === 2) { // baldosa con ✓✓ leído
+          g.strokeStyle = 'rgba(52,152,219,0.75)';
+          g.lineWidth = Math.max(2, t * 0.03);
+          [0, 0.09].forEach((off) => {
+            g.beginPath();
+            g.moveTo(c * t + t * (0.62 + off), r * t + t * 0.78);
+            g.lineTo(c * t + t * (0.7 + off), r * t + t * 0.86);
+            g.lineTo(c * t + t * (0.84 + off), r * t + t * 0.66);
+            g.stroke();
+          });
+        }
         // Burbuja de chat tenue en algunas baldosas.
         if ((r * tiles + c) % 3 === 0) {
           g.fillStyle = 'rgba(120,170,130,0.28)';
@@ -1454,12 +1670,32 @@ const GROUND_PAINTERS = {
       g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, h); g.stroke();
       g.beginPath(); g.moveTo(0, i * t); g.lineTo(w, i * t); g.stroke();
     }
-    speckle(g, w, h, rng, 700, ['#b8ccb4', '#ffffff'], 0.6, 2, 0.3);
+    speckle(g, w, h, rng, 1500, ['#b8ccb4', '#ffffff', '#9ab89c'], 0.6, 2, 0.36);
+    scratches(g, w, h, rng, 18, '#8aa890', 0.25);
+    detailLayers(g, w, h, rng, '#d2e0d0', { grain: 500, macroAlpha: 0.12 });
   },
   parati: (g, w, h) => { // suelo oscuro con rejilla neón (tinte rosa)
     const rng = mulberry32(seedFrom('ground-parati'));
     g.fillStyle = '#9a94a8'; g.fillRect(0, 0, w, h);
-    blotches(g, w, h, rng, 22, ['#7e7890', '#b0a8c0'], w * 0.06, w * 0.18, 0.4);
+    blotches(g, w, h, rng, 36, ['#7e7890', '#b0a8c0', '#6a6480'], w * 0.05, w * 0.2, 0.46);
+    // Paneles con tornillos y símbolos de feed tenues.
+    for (let r = 0; r < 4; r += 1) for (let c = 0; c < 4; c += 1) {
+      const t0 = w / 4;
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      [[0.08, 0.08], [0.92, 0.08], [0.08, 0.92], [0.92, 0.92]].forEach(([fx, fy]) => {
+        g.beginPath();
+        g.arc(c * t0 + t0 * fx, r * t0 + t0 * fy, Math.max(1.6, w * 0.005), 0, Math.PI * 2);
+        g.fill();
+      });
+      if ((r + c) % 3 === 0) {
+        g.fillStyle = 'rgba(255,255,255,0.20)';
+        g.beginPath();
+        g.moveTo(c * t0 + t0 * 0.42, r * t0 + t0 * 0.38);
+        g.lineTo(c * t0 + t0 * 0.42, r * t0 + t0 * 0.62);
+        g.lineTo(c * t0 + t0 * 0.62, r * t0 + t0 * 0.5);
+        g.closePath(); g.fill();
+      }
+    }
     const cells = 4; const t = w / cells;
     g.strokeStyle = '#ffffff';
     g.lineWidth = Math.max(2.5, w / 150);
@@ -1477,7 +1713,8 @@ const GROUND_PAINTERS = {
         g.fill();
       }
     }
-    speckle(g, w, h, rng, 500, ['#6e6882', '#c8c2da'], 0.6, 2, 0.35);
+    speckle(g, w, h, rng, 1200, ['#6e6882', '#c8c2da', '#ffffff'], 0.6, 2, 0.42);
+    detailLayers(g, w, h, rng, '#9a94a8', { grain: 500, macroAlpha: 0.14 });
   },
   directo: (g, w, h) => { // tarima de escenario
     const rng = mulberry32(seedFrom('ground-directo'));
@@ -1508,7 +1745,17 @@ const GROUND_PAINTERS = {
         g.fill();
       });
     }
-    speckle(g, w, h, rng, 420, ['#b89a76', '#ecdcc4'], 0.6, 2.2, 0.3);
+    // Marcas de cinta de escenario y rozaduras de directo.
+    g.save();
+    g.translate(w * 0.72, h * 0.3); g.rotate(0.7);
+    g.fillStyle = 'rgba(255,209,102,0.75)';
+    g.fillRect(-w * 0.07, -h * 0.012, w * 0.14, h * 0.024);
+    g.rotate(-1.4);
+    g.fillRect(-w * 0.07, -h * 0.012, w * 0.14, h * 0.024);
+    g.restore();
+    scratches(g, w, h, rng, 36, '#8a6a48', 0.35);
+    speckle(g, w, h, rng, 1000, ['#b89a76', '#ecdcc4', '#9a7a58'], 0.6, 2.2, 0.38);
+    detailLayers(g, w, h, rng, '#d8c2ac', { grain: 550, grime: true, macroAlpha: 0.13 });
   },
   path: (g, w, h) => { // adoquín/asfalto de pasillos y plaza
     const rng = mulberry32(seedFrom('ground-path'));
@@ -1526,16 +1773,26 @@ const GROUND_PAINTERS = {
         g.fill();
         g.fillStyle = shade(tone, 1.22, 0.5);
         g.fillRect(c * cw + offset + cw * 0.12, r * rh + rh * 0.14, cw * 0.76, rh * 0.16);
+        g.fillStyle = shade(tone, 0.68, 0.55);
+        g.fillRect(c * cw + offset + cw * 0.12, r * rh + rh * 0.74, cw * 0.76, rh * 0.14);
+        if (rng() < 0.3) {
+          g.fillStyle = shade(tone, 0.85 + rng() * 0.35, 0.4);
+          g.beginPath();
+          g.ellipse(c * cw + offset + cw * (0.3 + rng() * 0.4), r * rh + rh * 0.5,
+            cw * 0.18, rh * 0.2, 0, 0, Math.PI * 2);
+          g.fill();
+        }
       }
     }
-    speckle(g, w, h, rng, 1100, ['#483a7e', '#8a7ac2', '#cfc4ee'], 0.6, 2.4, 0.4);
-    blotches(g, w, h, rng, 12, ['#483a7e'], w * 0.05, w * 0.14, 0.22);
+    speckle(g, w, h, rng, 2400, ['#483a7e', '#8a7ac2', '#cfc4ee'], 0.6, 2.4, 0.45);
+    blotches(g, w, h, rng, 22, ['#483a7e', '#7d9c62'], w * 0.04, w * 0.15, 0.26);
+    detailLayers(g, w, h, rng, '#63509e', { grain: 600, grime: true, macroAlpha: 0.15 });
   },
   outer: (g, w, h) => { // vacío exterior oscuro con ruido
     const rng = mulberry32(seedFrom('ground-outer'));
     g.fillStyle = '#2c1c58'; g.fillRect(0, 0, w, h);
     blotches(g, w, h, rng, 40, ['#241448', '#38246a', '#2f1e5e'], w * 0.06, w * 0.2, 0.5);
-    speckle(g, w, h, rng, 900, ['#1c103e', '#463078', '#5a4496'], 0.6, 2.6, 0.45);
+    speckle(g, w, h, rng, 2000, ['#1c103e', '#463078', '#5a4496'], 0.6, 2.6, 0.5);
   },
   stone: (g, w, h) => { // losas de piedra (plaza y baldosas decorativas)
     const rng = mulberry32(seedFrom('ground-stone'));
@@ -1551,10 +1808,26 @@ const GROUND_PAINTERS = {
         g.strokeStyle = shade(tone, 1.3, 0.7);
         g.lineWidth = Math.max(2, w / 260);
         g.stroke();
+        g.fillStyle = shade(tone, 0.7, 0.45);
+        g.fillRect(c * t + t * 0.08, (r + 1) * t - t * 0.13, t * 0.84, t * 0.07);
+        if (rng() < 0.5) { // grieta fina en la losa
+          g.strokeStyle = shade(tone, 0.55, 0.6);
+          g.lineWidth = Math.max(1, w / 420);
+          g.beginPath();
+          let px = c * t + t * (0.15 + rng() * 0.3);
+          let py = r * t + t * 0.12;
+          g.moveTo(px, py);
+          for (let seg = 0; seg < 4; seg += 1) {
+            px += (rng() - 0.3) * t * 0.22; py += t * 0.2;
+            g.lineTo(px, py);
+          }
+          g.stroke();
+        }
       }
     }
-    speckle(g, w, h, rng, 1000, ['#5d4c94', '#a894d4', '#cfc4ee'], 0.6, 2.4, 0.4);
-    scratches(g, w, h, rng, 20, '#cfc4ee', 0.18);
+    speckle(g, w, h, rng, 2200, ['#5d4c94', '#a894d4', '#cfc4ee'], 0.6, 2.4, 0.45);
+    scratches(g, w, h, rng, 36, '#cfc4ee', 0.22);
+    detailLayers(g, w, h, rng, '#7a68ae', { grain: 600, grime: true, macroAlpha: 0.15 });
   }
 };
 
@@ -1623,6 +1896,15 @@ function faceTexture(face, kind) {
       g.beginPath(); g.arc(cx, cy + height * 0.03, height * 0.4, 0, Math.PI * 2); g.fill();
       g.fillStyle = kind === 'golden' ? 'rgba(255,248,216,0.92)' : 'rgba(255,255,255,0.94)';
       g.beginPath(); g.arc(cx, cy, height * 0.4, 0, Math.PI * 2); g.fill();
+      // Anillo de puntos decorativo alrededor del medallón.
+      g.fillStyle = kind === 'golden' ? 'rgba(160,96,8,0.8)' : 'rgba(106,79,208,0.55)';
+      for (let d = 0; d < 18; d += 1) {
+        const ang = d / 18 * Math.PI * 2;
+        g.beginPath();
+        g.arc(cx + Math.cos(ang) * height * 0.455,
+          cy + Math.sin(ang) * height * 0.455, height * 0.016, 0, Math.PI * 2);
+        g.fill();
+      }
       g.lineWidth = Math.max(3, height * 0.022);
       g.strokeStyle = kind === 'golden' ? '#c8860a'
         : kind === 'explosive' ? '#a82818' : 'rgba(106,79,208,0.55)';
@@ -1666,7 +1948,15 @@ function signTexture(lines, bg, fg, aspect) {
     g.beginPath();
     g.roundRect(width * 0.012, height * 0.025, width * 0.976, height * 0.5, width * 0.07);
     g.fill();
-    speckle(g, width, height, rng, 160, ['#ffffff', '#000000'], 0.6, 1.8, 0.1);
+    speckle(g, width, height, rng, 420, ['#ffffff', '#000000'], 0.6, 1.8, 0.13);
+    const diag = g.createLinearGradient(0, 0, width, height);
+    diag.addColorStop(0, 'rgba(255,255,255,0.14)');
+    diag.addColorStop(0.45, 'rgba(255,255,255,0)');
+    diag.addColorStop(1, 'rgba(20,12,44,0.20)');
+    g.fillStyle = diag;
+    g.beginPath();
+    g.roundRect(width * 0.012, height * 0.025, width * 0.976, height * 0.92, width * 0.07);
+    g.fill();
     g.lineWidth = Math.max(4, width * 0.018);
     g.strokeStyle = fg;
     g.beginPath();
@@ -1795,7 +2085,7 @@ function buildSkyAndLights() {
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
     const rng = mulberry32(2026);
-    for (let i = 0; i < 420; i += 1) {
+    for (let i = 0; i < detailCount(w, 800); i += 1) {
       const y = Math.pow(rng(), 1.8) * h * 0.52;
       const r = 0.6 + rng() * 1.7;
       g.fillStyle = '#ffffff';
@@ -1804,15 +2094,21 @@ function buildSkyAndLights() {
     }
     g.globalAlpha = 1;
     // Bandas suaves de nubes altas cerca del horizonte.
-    for (let i = 0; i < 26; i += 1) {
-      const y = h * (0.34 + rng() * 0.14);
+    for (let i = 0; i < 52; i += 1) {
+      const y = h * (0.3 + rng() * 0.18);
       const x = rng() * w;
       const rx = w * (0.06 + rng() * 0.16);
-      g.fillStyle = rng() < 0.5 ? 'rgba(255,214,232,0.16)' : 'rgba(255,240,214,0.14)';
+      g.fillStyle = rng() < 0.5 ? 'rgba(255,214,232,0.20)' : 'rgba(255,240,214,0.17)';
       wrapped(g, w, h, x, y, (px, py) => {
+        // Nube en capas: base rosada en sombra y lomo luminoso.
         g.beginPath();
-        g.ellipse(px, py, rx, rx * 0.14, 0, 0, Math.PI * 2);
+        g.ellipse(px, py + rx * 0.05, rx, rx * 0.15, 0, 0, Math.PI * 2);
         g.fill();
+        g.fillStyle = 'rgba(255,252,248,0.20)';
+        g.beginPath();
+        g.ellipse(px - rx * 0.12, py - rx * 0.05, rx * 0.72, rx * 0.11, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = rng() < 0.5 ? 'rgba(255,214,232,0.20)' : 'rgba(255,240,214,0.17)';
       });
     }
   }, { repeat: true });
@@ -1840,7 +2136,7 @@ function buildSkyAndLights() {
     envTex.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromEquirectangular(envTex).texture;
-    if ('environmentIntensity' in scene) scene.environmentIntensity = 0.5;
+    if ('environmentIntensity' in scene) scene.environmentIntensity = 0.68;
     pmrem.dispose();
     envTex.dispose();
   } catch (err) { /* sin reflejos de entorno: las luces bastan */ }
@@ -1864,11 +2160,12 @@ function buildSkyAndLights() {
   const cloudMat = surfaceMaterial('cloud', (g, w, h) => {
     const rng = mulberry32(seedFrom('cloud'));
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
-    blotches(g, w, h, rng, 60, ['#e8e2f4', '#ffffff', '#d8cff0'],
-      w * 0.05, w * 0.16, 0.5);
+    blotches(g, w, h, rng, 130, ['#e8e2f4', '#ffffff', '#d8cff0', '#fff4e2'],
+      w * 0.04, w * 0.17, 0.55);
+    speckle(g, w, h, rng, 500, ['#ffffff', '#cfc2ea'], 0.8, 2.6, 0.4);
     const grad = g.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, 'rgba(255,255,255,0)');
-    grad.addColorStop(1, 'rgba(168,152,208,0.55)');
+    grad.addColorStop(1, 'rgba(150,130,196,0.68)');
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }, { roughness: 1, bump: 0.5, transparent: true, opacity: 0.92 });
   cloudMat.fog = false;
@@ -1892,9 +2189,9 @@ function buildSkyAndLights() {
     cloud.rotation.y = rng() * Math.PI;
     scene.add(cloud);
   }
-  scene.fog = new THREE.Fog(0xc7a3e0, 105, 365);
-  scene.add(new THREE.HemisphereLight(0xdccfff, 0x4a3577, 0.88));
-  sunLight = new THREE.DirectionalLight(0xfff1d6, 2.35);
+  scene.fog = new THREE.Fog(0xbd97dc, 115, 380);
+  scene.add(new THREE.HemisphereLight(0xdccfff, 0x44306e, 0.74));
+  sunLight = new THREE.DirectionalLight(0xfff0d2, 2.7);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.left = -55;
@@ -2029,10 +2326,25 @@ function buildIsland() {
   const detailTex = repeatTexture(cachedTexture('terrain-detail', (g, w, h) => {
     const rng = mulberry32(seedFrom('terrain-detail'));
     g.fillStyle = '#e9e9e9'; g.fillRect(0, 0, w, h);
-    blotches(g, w, h, rng, 36, ['#d8d8d8', '#f4f4f4', '#cfcfcf'],
-      w * 0.04, w * 0.16, 0.45);
-    speckle(g, w, h, rng, 2600, ['#c9c9c9', '#ffffff', '#bdbdbd'],
-      0.6, 2.4, 0.4);
+    blotches(g, w, h, rng, 60, ['#d2d2d2', '#f6f6f6', '#c2c2c2', '#ded8c8'],
+      w * 0.035, w * 0.19, 0.52);
+    // Briznas en escala de grises (el color lo pone el vértice).
+    for (let i = 0; i < detailCount(w, 4200); i += 1) {
+      const x = rng() * w; const y = rng() * h;
+      const len = h * (0.01 + rng() * 0.022);
+      g.strokeStyle = ['#b8b8b8', '#ffffff', '#a8a8a8', '#d8d8d8'][Math.floor(rng() * 4)];
+      g.globalAlpha = 0.8;
+      g.lineWidth = Math.max(1, w / 460);
+      wrapped(g, w, h, x, y, (px, py) => {
+        g.beginPath(); g.moveTo(px, py);
+        g.quadraticCurveTo(px + (rng() - 0.5) * 4, py - len * 0.6,
+          px + (rng() - 0.5) * 7, py - len);
+        g.stroke();
+      });
+    }
+    g.globalAlpha = 1;
+    speckle(g, w, h, rng, 4200, ['#c0c0c0', '#ffffff', '#aeaeae'],
+      0.6, 2.4, 0.45);
   }, { scale: 2, repeat: true }), 64, 52);
   const meadow = new THREE.Color(0x86b364);
   const meadowDry = new THREE.Color(0xb5bd7e);
@@ -2057,7 +2369,8 @@ function buildIsland() {
       return { r: tmp.r * shadeF, g: tmp.g * shadeF, b: tmp.b * shadeF };
     });
   const island = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    map: detailTex, bumpMap: bumpTexture(detailTex), bumpScale: 0.22,
+    map: detailTex, bumpMap: bumpTexture(detailTex), bumpScale: 0.42,
+    roughnessMap: roughnessTexture(detailTex), envMapIntensity: 0.35,
     vertexColors: true, roughness: 0.97, metalness: 0 }));
   island.receiveShadow = true;
   scene.add(island);
@@ -2067,10 +2380,10 @@ function buildIsland() {
     // Base uniforme + manchas envueltas: un degradado diagonal se
     // repetía en damero visible sobre el agua.
     g.fillStyle = '#3f66c4'; g.fillRect(0, 0, w, h);
-    blotches(g, w, h, rng, 30, ['#4a7fd8', '#3555b0', '#5a4fb8'],
-      w * 0.06, w * 0.2, 0.35);
+    blotches(g, w, h, rng, 52, ['#4a7fd8', '#3555b0', '#5a4fb8', '#6a9fe8'],
+      w * 0.05, w * 0.22, 0.42);
     g.strokeStyle = 'rgba(255,255,255,0.5)';
-    for (let i = 0; i < 90; i += 1) {
+    for (let i = 0; i < detailCount(w, 190); i += 1) {
       const y = rng() * h;
       const x = rng() * w;
       const len = w * (0.05 + rng() * 0.16);
@@ -2084,12 +2397,16 @@ function buildIsland() {
       });
     }
     g.globalAlpha = 1;
+    // Destellos de sol sobre las olas.
+    speckle(g, w, h, rng, 420, ['#ffffff', '#ffe9b8', '#bcd8ff'], 0.7, 2.4, 0.75);
   }, { scale: 2, repeat: true }), 26, 26);
   waterMesh = new THREE.Mesh(new THREE.CircleGeometry(360, 48),
     new THREE.MeshStandardMaterial({
-      map: waterTex, transparent: true, opacity: 0.9,
-      roughness: 0.16, metalness: 0.25,
-      emissive: 0x1c2f6e, emissiveIntensity: 0.35 }));
+      map: waterTex, transparent: true, opacity: 0.92,
+      bumpMap: bumpTexture(waterTex), bumpScale: 0.5,
+      roughnessMap: roughnessTexture(waterTex),
+      roughness: 0.22, metalness: 0.12, envMapIntensity: 1.25,
+      emissive: 0x1c2f6e, emissiveIntensity: 0.28 }));
   waterMesh.rotation.x = -Math.PI / 2;
   waterMesh.position.y = Terrain.WATER_Y;
   scene.add(waterMesh);
@@ -2133,7 +2450,7 @@ function buildGroundDetail() {
   };
   const notPath = (x, y) => Terrain.pathDistance(x, y) > 62;
   // Hierba instanciada (más en Foro/WhatsApp, menos en neón/tarima).
-  const grassPts = scatter(high ? 1150 : 320, (x, y) => {
+  const grassPts = scatter(high ? 1600 : 320, (x, y) => {
     if (!notPath(x, y)) return false;
     const zone = Terrain.zoneAt(x, y);
     if (zone && (zone.id === 'parati' || zone.id === 'directo')) {
@@ -2155,7 +2472,7 @@ function buildGroundDetail() {
   });
   scene.add(grass);
   // Flores de colores.
-  const flowerPts = scatter(high ? 300 : 100, notPath);
+  const flowerPts = scatter(high ? 440 : 100, notPath);
   const flowers = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.11, 8, 6),
     new THREE.MeshStandardMaterial({ roughness: 0.7, emissive: 0x221111 }),
@@ -2170,7 +2487,7 @@ function buildGroundDetail() {
   });
   scene.add(flowers);
   // Arbustos redondeados.
-  const bushPts = scatter(high ? 150 : 65, (x, y) =>
+  const bushPts = scatter(high ? 200 : 65, (x, y) =>
     notPath(x, y) && !Terrain.terraceAt(x, y));
   const bushes = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.72, 1), MAT.leaves(), bushPts.length);
@@ -2186,7 +2503,7 @@ function buildGroundDetail() {
   bushes.castShadow = true;
   scene.add(bushes);
   // Rocas: cerca del borde, terrazas y laderas (sin colisión).
-  const rockPts = scatter(high ? 190 : 85, (x, y) => {
+  const rockPts = scatter(high ? 240 : 85, (x, y) => {
     if (!notPath(x, y)) return false;
     const nearEdge = Terrain.islandSDF(x, y) > -330;
     const nearTerrace = Terrain.TERRACES.some((t) =>
@@ -2345,7 +2662,7 @@ function buildTerrain() {
     if (zone.id === 'parati') {
       groundMat.emissive = hslColor(zone.hue, 0.85, 0.5);
       groundMat.emissiveMap = groundMat.map;
-      groundMat.emissiveIntensity = 0.12;
+      groundMat.emissiveIntensity = 0.22;
     }
     const lobe = Terrain.ZONE_LOBE;
     const ground = new THREE.Mesh(
@@ -2362,7 +2679,7 @@ function buildTerrain() {
     // Borde pintado a ras de suelo (no una pared): en zonas
     // desbloqueadas es lo único que marca el límite.
     const frameMat = new THREE.MeshStandardMaterial({
-      map: frameTex, bumpMap: bumpTexture(frameTex), bumpScale: 0.1,
+      map: frameTex, bumpMap: bumpTexture(frameTex), bumpScale: 0.22,
       color: hslColor(zone.hue, 0.65, 0.55),
       emissive: hslColor(zone.hue, 0.7, 0.12),
       roughness: 0.78, metalness: 0.12, side: THREE.DoubleSide,
@@ -2737,8 +3054,9 @@ function buildHub() {
   const stuccoMat = surfaceMaterial('stucco', (g, w, h) => {
     const rng = mulberry32(seedFrom('stucco'));
     g.fillStyle = '#f0e4d0'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, rng, 1600, ['#e0d0b4', '#fff4e0', '#d0bc98'], 0.6, 2.4, 0.4);
-    blotches(g, w, h, rng, 14, ['#e4d4b8'], w * 0.05, w * 0.15, 0.25);
+    speckle(g, w, h, rng, 3200, ['#e0d0b4', '#fff4e0', '#d0bc98'], 0.6, 2.4, 0.45);
+    blotches(g, w, h, rng, 26, ['#e4d4b8', '#d8c4a4'], w * 0.05, w * 0.17, 0.3);
+    detailLayers(g, w, h, rng, '#f0e4d0', { grain: 600, grime: true, macroAlpha: 0.12 });
   }, { roughness: 0.95, bump: 0.7 });
   const walls = new THREE.Mesh(new THREE.BoxGeometry(11, 5.6, 8),
     [brickSide, brickSide, stuccoMat, stuccoMat, brickFront, brickFront]);
@@ -2769,8 +3087,9 @@ function buildHub() {
   const roofTex = repeatTexture(
     cachedTexture('roof-tiles', paintRoofTiles, { scale: 2, repeat: true }), 4, 2);
   const roofMat = new THREE.MeshStandardMaterial({
-    map: roofTex, bumpMap: bumpTexture(roofTex), bumpScale: 0.45,
-    roughness: 0.85, side: THREE.DoubleSide });
+    map: roofTex, bumpMap: bumpTexture(roofTex), bumpScale: 0.75,
+    roughnessMap: roughnessTexture(roofTex), envMapIntensity: 0.5,
+    roughness: 0.9, side: THREE.DoubleSide });
   const ridgeY = 9.35; const eaveY = 6.45;
   const roofHalfW = 6.15; const roofHalfD = 4.6;
   const roofGeo = new THREE.BufferGeometry();
@@ -2812,6 +3131,42 @@ function buildHub() {
       { roughness: 0.8, bump: 0.4 }) });
   ridgeCap.rotation.z = Math.PI / 2;
   building.add(ridgeCap);
+  if ((builtQuality || effectiveQuality()) === 'high') {
+    // Tejas de cumbrera segmentadas con volumen (solo Alta).
+    const capMat = surfaceMaterial('ridge-tiles', paintRoofTiles,
+      { textureKey: 'roof-tiles', scale: 2, roughness: 0.85, bump: 0.6 });
+    for (let i = 0; i < 20; i += 1) {
+      const seg = cyl(0.21, 0.21, 0.56, 0xc9612e,
+        -roofHalfW + 0.35 + i * (roofHalfW * 2 - 0.7) / 19,
+        ridgeY + 0.05, 0, 10, { material: capMat });
+      seg.rotation.z = Math.PI / 2;
+      building.add(seg);
+    }
+  }
+  // AO falsa: sombra de contacto en la base y franja bajo aleros.
+  const aoTex = canvasTexture(256, 256, (g, w, h) => {
+    const grad = g.createRadialGradient(w / 2, h / 2, w * 0.18, w / 2, h / 2, w * 0.5);
+    grad.addColorStop(0, 'rgba(24,14,44,0.5)');
+    grad.addColorStop(0.75, 'rgba(24,14,44,0.28)');
+    grad.addColorStop(1, 'rgba(24,14,44,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  });
+  const aoDisc = new THREE.Mesh(new THREE.PlaneGeometry(15.5, 12),
+    new THREE.MeshBasicMaterial({ map: aoTex, transparent: true,
+      depthWrite: false }));
+  aoDisc.rotation.x = -Math.PI / 2;
+  aoDisc.position.y = 0.54;
+  aoDisc.renderOrder = 1;
+  building.add(aoDisc);
+  [-4.32, 4.32].forEach((z) => {
+    const eaveShade = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 0.85),
+      new THREE.MeshBasicMaterial({ color: 0x241448, transparent: true,
+        opacity: 0.22, depthWrite: false }));
+    eaveShade.position.set(0, 6.05, z);
+    if (z < 0) eaveShade.rotation.y = Math.PI;
+    eaveShade.renderOrder = 1;
+    building.add(eaveShade);
+  });
   const signFace = new THREE.MeshStandardMaterial({
     map: signTexture(['📰 La Redacción'], '#ffb020', '#2b1a00', 9.6 / 2.1),
     roughness: 0.55, metalness: 0.1,
@@ -2870,7 +3225,14 @@ function buildHub() {
     g.fillRect(w * 0.12, h * 0.56, w * 0.1, h * 0.16);
     g.fillRect(w * 0.26, h * 0.52, w * 0.09, h * 0.2);
     g.fillRect(w * 0.72, h * 0.58, w * 0.12, h * 0.14);
-  }, { roughness: 0.12, metalness: 0.35, bump: 0, clearcoat: 1,
+    // Cortina, marco interior y reflejo de nubes.
+    g.fillStyle = 'rgba(255,244,224,0.5)';
+    g.fillRect(0, 0, w * 0.14, h);
+    g.fillRect(w * 0.86, 0, w * 0.14, h);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    const crng = mulberry32(seedFrom('glass-clouds'));
+    blotches(g, w, h, crng, 12, ['#ffffff'], w * 0.06, w * 0.16, 0.35);
+  }, { roughness: 0.1, metalness: 0.35, bump: 0, clearcoat: 1,
        emissive: 0x9fd0e8, emissiveIntensity: 0.45, emissiveMap: true });
   [-3.6, 3.6].forEach((x) => {
     building.add(box(2.6, 2.3, 0.22, 0xf0e4d0, x, 3.6, 4.02,
@@ -3172,7 +3534,9 @@ function memeOrbMaterial(key) {
   const params = {
     map,
     bumpMap: bumpTexture(map),
-    bumpScale: 0.12,
+    bumpScale: 0.2,
+    roughnessMap: roughnessTexture(map),
+    envMapIntensity: key === 'golden' ? 1.35 : 0.8,
     roughness: key === 'golden' ? 0.26 : key === 'explosive' ? 0.42 : 0.34,
     metalness: key === 'golden' ? 0.72 : 0.04,
     emissive: key === 'golden' ? 0xcc8800
@@ -4044,7 +4408,7 @@ function applyQuality() {
   // Anisotropía de todas las texturas procedurales según calidad.
   const maxAniso = renderer.capabilities.getMaxAnisotropy
     ? renderer.capabilities.getMaxAnisotropy() : 4;
-  const aniso = quality === 'high' ? Math.min(8, maxAniso) : Math.min(2, maxAniso);
+  const aniso = quality === 'high' ? Math.min(12, maxAniso) : Math.min(2, maxAniso);
   textureRegistry.forEach((tex) => {
     if (tex.anisotropy !== aniso) {
       tex.anisotropy = aniso;
@@ -4078,7 +4442,7 @@ function init3d() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.07;
+  renderer.toneMappingExposure = 1.12;
   builtQuality = effectiveQuality();
   scene = new THREE.Scene();
   camera3d = new THREE.PerspectiveCamera(fov, 1, 0.05, 900);
@@ -5103,7 +5467,7 @@ function renderSettings() {
   helpActions.appendChild(helpBtn);
   body.appendChild(helpActions);
   const privacy = el('p', 'hint');
-  privacy.innerHTML = 'Meme lokura v0.6.1 · <a href="privacy.html">Política de privacidad</a>';
+  privacy.innerHTML = 'Meme lokura v0.7.0 · <a href="privacy.html">Política de privacidad</a>';
   body.appendChild(privacy);
 
   body.appendChild(el('h3', null, '⚠️ Zona peligrosa'));

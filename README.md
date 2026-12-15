@@ -1,7 +1,7 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.6.1): recorres una isla 3D low-poly
+sobre memes y frases virales (v0.7.0): recorres una isla 3D low-poly
 con relieve
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
@@ -108,6 +108,16 @@ cuando la mochila está llena.
   subir: hace falta el salto desbloqueable. Ningún meme normal ni
   la progresión principal exigen saltar, y la barrera de las zonas
   bloqueadas sigue impidiendo el paso aunque saltes.
+- **Texturas ricas (v0.7.0):** capas de detalle procedural en todas
+  las superficies (variación macro que rompe la repetición, grano
+  fino, desgaste, suciedad, musgo/óxido sutiles), relieve más
+  marcado, rugosidad variable para brillos irregulares en metal,
+  cristal, neón y agua, AO falsa en base/aleros de La Redacción,
+  suelos temáticos con más elementos (✓✓ en WhatsApp, cinta de
+  escenario en Directo, grietas en losas), cielo/nubes/agua con más
+  volumen y luz con más profundidad. En calidad Alta las texturas
+  de suelos/edificio/cielo van a 1024 y el resto a 512 con el doble
+  de motivos finos; en Baja se mantiene ligero (256/512).
 - **Correcciones (v0.6.1):** tejado de La Redacción a dos aguas con
   las tejas corriendo pendiente abajo y alineadas en cumbrera y
   aleros, auditoría de mapeado/escala de las texturas procedurales
