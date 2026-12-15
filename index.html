@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#1b1035">
-  <meta name="description" content="Meme lokura: incremental físico de memes y frases virales. Recoge memes por los campos de internet, publícalos en La Redacción y limpia cada zona.">
+  <meta name="description" content="Meme lokura 3D en primera persona: incremental físico de memes y frases virales. Recoge memes por los campos de internet, publícalos en La Redacción y limpia cada zona.">
   <title>Meme lokura — recoge, publica, limpia internet</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -12,7 +12,25 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <canvas id="game" aria-label="Mundo de Meme lokura. Muévete con WASD, flechas o arrastrando en pantalla."></canvas>
+  <canvas id="game" aria-label="Mundo 3D de Meme lokura en primera persona. Muévete con WASD y mira con el ratón; en móvil, joystick a la izquierda y arrastra a la derecha para mirar."></canvas>
+
+  <div id="crosshair" class="crosshair" hidden aria-hidden="true"></div>
+  <div id="floaters" class="floaters" aria-hidden="true"></div>
+  <div id="hub-arrow" class="hub-arrow" hidden aria-hidden="true">⬆️<span>📰</span></div>
+  <p id="look-hint" class="look-hint" hidden>🖱️ Haz clic en el mundo para mirar con el ratón · WASD moverte · E tienda · M zonas · Esc suelta el ratón</p>
+  <canvas id="minimap" class="minimap" width="148" height="114" aria-hidden="true"></canvas>
+
+  <section id="webgl-error" class="tutorial" hidden aria-label="Error gráfico">
+    <div class="tutorial-card">
+      <h2>😵 Tu navegador no puede con el 3D</h2>
+      <p>Meme lokura ahora es un mundo 3D en primera persona y necesita
+      <strong>WebGL</strong>, que no está disponible o está desactivado en
+      este navegador/dispositivo.</p>
+      <p>Prueba con un navegador actualizado (Chrome, Edge, Firefox o Safari
+      recientes) y comprueba que la aceleración por hardware esté activada.
+      Tu partida guardada no se ha perdido.</p>
+    </div>
+  </section>
 
   <header class="hud" aria-label="Resumen">
     <div class="hud-left">
@@ -54,7 +72,8 @@
       llevarlos en la mochila a <strong>📰 La Redacción</strong> (el centro del mapa)
       y <strong>publicarlos</strong> a cambio de risas 😂.</p>
       <ul>
-        <li>🚶 Muévete con <strong>WASD / flechas</strong> o <strong>arrastrando</strong> en pantalla.</li>
+        <li>👀 Ahora es <strong>3D en primera persona</strong>: <strong>WASD / flechas</strong> para moverte y <strong>ratón</strong> para mirar (haz clic en el mundo; <strong>Esc</strong> lo suelta).</li>
+        <li>📱 En móvil: <strong>joystick</strong> a la izquierda para moverte y <strong>arrastra a la derecha</strong> para mirar.</li>
         <li>🎒 Al llenar la mochila, vuelve a La Redacción para publicar.</li>
         <li>🛒 En La Redacción compras herramientas, mejoras y bots ayudantes.</li>
         <li>🧹 Limpia un campo al 100 % para ganar una <strong>🔑 llave viral</strong> y abrir otra zona.</li>
@@ -80,6 +99,16 @@
   <script src="js/game-logic.js"></script>
   <script src="js/save-adapter.js"></script>
   <script src="js/supabase-sync.js"></script>
-  <script src="js/app.js"></script>
+  <script type="module" src="js/app.js"></script>
+  <script>
+    // Si el módulo 3D no arranca (sin WebGL o navegador antiguo),
+    // avisa en vez de dejar la pantalla en blanco.
+    window.setTimeout(function () {
+      if (!window.__ml3dStarted) {
+        var box = document.getElementById('webgl-error');
+        if (box) box.hidden = false;
+      }
+    }, 9000);
+  </script>
 </body>
 </html>

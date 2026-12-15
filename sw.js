@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'meme-lokura-v2';
+const CACHE_VERSION = 'meme-lokura-v3';
 const APP_SHELL = [
   '.',
   'index.html',
@@ -16,6 +16,8 @@ const APP_SHELL = [
   'js/save-adapter.js',
   'js/supabase-sync.js',
   'js/app.js',
+  'js/vendor/three.module.js',
+  'js/vendor/three.core.min.js',
   'manifest.webmanifest',
   'icons/icon.svg'
 ];

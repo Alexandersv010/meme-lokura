@@ -1,5 +1,5 @@
 /*
- * Meme lokura — datos del juego (v0.2.0).
+ * Meme lokura — datos del juego (v0.3.0).
  *
  * Incremental «simulador de tarea física»: un mundo cenital con un hub
  * central («La Redacción») y campos llenos de memes que hay que recoger
@@ -116,6 +116,10 @@
   ];
 
   // Frases coleccionables: aparecen al recoger/publicar/limpiar hitos.
+// Cada entrada puede llevar en el futuro un campo opcional
+// `media: { type: 'image'|'video', src, alt, credit, creditUrl }`
+// (memes virales con atribución); el panel Colección ya lo renderiza
+// y el guardado no se ve afectado (solo guarda los ids desbloqueados).
   const PHRASES = [
     { id: 'inicio', text: '«Empiezo el lunes» — yo, desde 2019.', metric: 'collected', threshold: 0 },
     { id: 'cafe', text: 'Mi personalidad antes del café está en modo avión.', metric: 'collected', threshold: 25 },

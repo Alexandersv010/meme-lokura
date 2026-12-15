@@ -1,14 +1,15 @@
 # Meme lokura 🤣
 
-Videojuego incremental **físico** en español sobre memes y frases
-virales (v0.2.0): recorres un mundo cenital lleno de memes, los
-recoges, los llevas en tu mochila a **📰 La Redacción** y los publicas
-a cambio de **risas**. Compra herramientas con radio creciente y bots
-ayudantes, limpia cada campo de internet y desbloquea zonas nuevas
-con llaves virales.
+Videojuego incremental **físico 3D en primera persona** en español
+sobre memes y frases virales (v0.3.0): recorres un mundo 3D low-poly
+lleno de memes, los recoges, los llevas en tu mochila a
+**📰 La Redacción** y los publicas a cambio de **risas**. Compra
+herramientas con radio creciente y bots ayudantes, limpia cada campo
+de internet y desbloquea zonas nuevas con llaves virales.
 
-Una sola base de código web (HTML/CSS/JavaScript sin dependencias) se
-empaqueta como:
+Una sola base de código web (HTML/CSS/JavaScript, con
+[Three.js](https://threejs.org) vendorizado en `js/vendor/` — sin CDN,
+funciona sin conexión) se empaqueta como:
 
 - 🌐 **Web / PWA** instalable en Windows y Android.
 - 🤖 **App nativa Android** con [Capacitor](https://capacitorjs.com).
@@ -43,15 +44,21 @@ O con Node (sin instalar nada del juego):
 npx serve .
 ```
 
-Abrir `index.html` directamente también funciona, pero la PWA
-(instalación y modo sin conexión) necesita `https` o `localhost`.
+Hace falta servirlo por http(s): el juego usa módulos ES. La PWA
+(instalación y modo sin conexión) necesita `https` o `localhost`, y
+el mundo 3D necesita **WebGL**.
 
 ## Cómo se juega
 
-**Controles:** muévete con **WASD / flechas** o **arrastrando** en
-pantalla (joystick virtual, ratón o dedo). `E` abre la tienda, `M` las
-zonas y `Esc` cierra los paneles. La cámara te sigue por un mundo más
-grande que la pantalla, con minimapa.
+**Controles (primera persona):** **WASD / flechas** para moverte
+relativo a la mirada y **ratón** para mirar: haz clic en el mundo
+para capturarlo (pointer lock) y `Esc` lo suelta; arrastrar también
+mira y la **rueda** ajusta el zoom. En **móvil**: joystick virtual a
+la izquierda para moverte y arrastrar a la derecha para mirar. `E`
+abre la tienda, `M` las zonas y `Esc` cierra los paneles. En
+**Ajustes** puedes cambiar la calidad gráfica (Automática/Alta/Baja),
+invertir el eje Y y la sensibilidad. Hay minimapa y flecha al hub
+cuando la mochila está llena.
 
 - **El bucle:** sal de La Redacción (hub central) a un campo, recoge
   memes al pasar sobre ellos, llena la **mochila** y vuelve al hub
@@ -94,9 +101,10 @@ js/data.js                  Zonas, herramientas, bots, mejoras, logros y frases
 js/game-logic.js            Lógica pura del juego (probable con Node)
 js/save-adapter.js          Guardado local, código exportable y conflictos
 js/supabase-sync.js         Supabase Auth (Google, PKCE) + tabla de partidas
-js/app.js                   Mundo en canvas: cámara, controles, bots, dibujo
+js/app.js                   Mundo 3D (Three.js): escena, cámara FP, controles, bots
+js/vendor/                  Three.js r180 vendorizado (MIT, sin CDN)
 manifest.webmanifest, sw.js PWA (instalable, sin conexión)
-icons/icon.svg              Icono vectorial (único gráfico; sin binarios)
+icons/icon.svg              Icono vectorial (el resto del arte es procedural)
 capacitor.config.json       App Android (Capacitor)
 src-tauri/                  App Windows (Tauri 2, Rust)
 supabase/schema.sql         Tabla game_saves + políticas RLS
