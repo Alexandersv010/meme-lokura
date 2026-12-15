@@ -18,7 +18,7 @@ function test(name, fn) {
   console.log('  ✓ ' + name);
 }
 
-console.log('Meme lokura v0.6.0 — pruebas de lógica y terreno');
+console.log('Meme lokura v0.8.0 — pruebas de lógica y terreno');
 
 test('hay 4 zonas con cientos de memes y solo la primera abierta', () => {
   assert.strictEqual(DATA.ZONES.length, 4);
@@ -456,6 +456,71 @@ test('terrazas: a pie no se suben, con el salto sí se aterriza', () => {
         'el salto no alcanza ' + t.id);
     });
   });
+});
+
+
+test('recogida manual: sin clic no recoge y un clic recoge un solo meme', () => {
+  const state = Logic.createInitialState(0);
+  assert.strictEqual(Logic.manualCollectActive(state), true);
+  assert.strictEqual(Logic.autoCollectActive(state), false);
+  // Seleccionar objetivo (estar cerca y mirar) no recoge nada por sí solo.
+  const candidates = [
+    { x: 30, y: 0, taken: false, flying: false, unlocked: true },
+    { x: 34, y: 4, taken: false, flying: false, unlocked: true }
+  ];
+  const picked = Logic.selectManualTarget(
+    candidates, { x: 0, y: 0 }, { x: 1, y: 0 });
+  assert.ok(picked);
+  assert.strictEqual(state.backpack.count, 0);
+  assert.strictEqual(state.stats.collected, 0);
+  // Un clic = un meme, ni uno más.
+  const result = Logic.collectMemeManual(state, 'foro', 0, { distance: 30 });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(state.backpack.count, 1);
+  assert.strictEqual(state.stats.collected, 1);
+});
+
+test('recogida manual: fuera de alcance, fuera de mira o mochila llena no recoge', () => {
+  const state = Logic.createInitialState(0);
+  const reach = DATA.MANUAL_COLLECT.reach;
+  assert.strictEqual(reach, 44); // 2,2 m a 0,05 m/px
+  assert.strictEqual(
+    Logic.collectMemeManual(state, 'foro', 0, { distance: reach + 1 }).ok,
+    false);
+  assert.strictEqual(state.backpack.count, 0);
+  // Detrás del jugador no hay objetivo aunque esté a alcance.
+  assert.strictEqual(Logic.selectManualTarget(
+    [{ x: -20, y: 0, taken: false, flying: false, unlocked: true }],
+    { x: 0, y: 0 }, { x: 1, y: 0 }), null);
+  // Lejos tampoco, y los ya recogidos/volando/bloqueados se ignoran.
+  assert.strictEqual(Logic.selectManualTarget(
+    [{ x: reach + 30, y: 0, taken: false, flying: false, unlocked: true },
+     { x: 20, y: 0, taken: true, flying: false, unlocked: true },
+     { x: 20, y: 0, taken: false, flying: true, unlocked: true },
+     { x: 20, y: 0, taken: false, flying: false, unlocked: false }],
+    { x: 0, y: 0 }, { x: 1, y: 0 }), null);
+  // Mochila llena (contando el que ya vuela hacia ella): no cabe.
+  state.backpack.count = Logic.backpackCapacity(state) - 1;
+  assert.strictEqual(
+    Logic.collectMemeManual(state, 'foro', 1,
+      { distance: 10, flyingCount: 1 }).reason, 'full');
+  assert.strictEqual(state.stats.collected, 0);
+});
+
+test('con la red la recogida vuelve a ser automática y la manual se apaga', () => {
+  const state = Logic.createInitialState(0);
+  Logic.addRisas(state, DATA.TOOLS[1].cost);
+  assert.strictEqual(Logic.buyTool(state).ok, true);
+  assert.strictEqual(Logic.currentTool(state).id, 'red');
+  assert.strictEqual(Logic.manualCollectActive(state), false);
+  assert.strictEqual(Logic.autoCollectActive(state), true);
+  assert.strictEqual(
+    Logic.collectMemeManual(state, 'foro', 0, { distance: 10 }).reason,
+    'not-manual');
+  // La vía automática de siempre sigue recogiendo por radio en app.js
+  // a través de collectMeme al llegar el meme volando a la mochila.
+  assert.strictEqual(Logic.collectMeme(state, 'foro', 0).ok, true);
+  assert.strictEqual(state.backpack.count, 1);
 });
 
 console.log('\n' + passed + ' pruebas superadas.');

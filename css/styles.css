@@ -1,4 +1,4 @@
-/* Meme lokura v0.7.1 — mundo 3D en primera persona + HUD/paneles */
+/* Meme lokura v0.8.0 — mundo 3D en primera persona + HUD/paneles */
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%; overflow: hidden;
@@ -189,6 +189,21 @@ textarea#save-code {
   pointer-events: none;
 }
 .crosshair[hidden] { display: none; }
+.crosshair.target {
+  width: 14px; height: 14px; background: transparent;
+  border: 3px solid #7ee787;
+  box-shadow: 0 0 0 2px rgba(27,16,53,.55), 0 0 12px rgba(126,231,135,.8);
+}
+.crosshair.target.full { border-color: #ff6b5e; box-shadow: 0 0 0 2px rgba(27,16,53,.55), 0 0 12px rgba(255,107,94,.8); }
+.manual-hint {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  top: calc(58% + env(safe-area-inset-top)); z-index: 10;
+  margin: 0; padding: .35rem 1rem; border-radius: 999px; text-align: center;
+  background: rgba(27,16,53,.85); border: 1px solid #7ee787; color: #d9ffd9;
+  font-size: .92rem; font-weight: 700; pointer-events: none; max-width: 94vw;
+  white-space: nowrap;
+}
+.manual-hint[hidden] { display: none; }
 .floaters { position: fixed; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; }
 .floater {
   position: absolute; transform: translate(-50%, -50%);

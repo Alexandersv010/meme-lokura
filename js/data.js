@@ -1,5 +1,5 @@
 /*
- * Meme lokura — datos del juego (v0.6.0).
+ * Meme lokura — datos del juego (v0.8.0).
  *
  * Incremental «simulador de tarea física»: un mundo cenital con un hub
  * central («La Redacción») y campos llenos de memes que hay que recoger
@@ -47,12 +47,19 @@
     }
   ];
 
+  // Recogida manual inicial (v0.8.0): con las manos no hay imán ni
+  // recogida por proximidad; cada meme se recoge de uno en uno con
+  // un clic/toque a alcance de la mano. reach en píxeles lógicos
+  // (44 px × 0,05 m/px = 2,2 m). La red (50 risas) automatiza.
+  const MANUAL_COLLECT = { reach: 44, reachMeters: 2.2 };
+
   // Herramientas de recogida: se compran en orden en La Redacción.
-  // radius = radio de atracción/recogida; magnet = velocidad a la que
+  // radius = radio de atracción/recogida automática (desde la red);
+  // en manos es solo el alcance manual. magnet = velocidad a la que
   // los memes vuelan hacia ti; speedMult = penalización/bonus al moverte.
   const TOOLS = [
-    { id: 'manos', icon: '👐', name: 'Manos desnudas', description: 'Uno a uno, como en 2007.', cost: 0, radius: 52, magnet: 420, speedMult: 1 },
-    { id: 'red', icon: '🥅', name: 'Red cazamemes', description: 'Barres el suelo y caen varios de golpe.', cost: 50, radius: 86, magnet: 520, speedMult: 1 },
+    { id: 'manos', icon: '👐', name: 'Manos desnudas', manual: true, description: 'Recogida manual: clic o toque, meme a meme, como en 2007. Sin imán: el inicio es tedioso a propósito.', cost: 0, radius: 44, magnet: 420, speedMult: 1 },
+    { id: 'red', icon: '🥅', name: 'Red cazamemes', description: 'Recogida automática por radio: barres el suelo y caen varios de golpe. Se acabó el clic a clic.', cost: 50, radius: 86, magnet: 520, speedMult: 1 },
     { id: 'aspiradora', icon: '🌀', name: 'Aspiradora de memes', description: 'Succiona todo lo que huela a viral.', cost: 320, radius: 128, magnet: 680, speedMult: 0.97 },
     { id: 'iman', icon: '🧲', name: 'Imán viral', description: 'Los memes vienen a ti. Ellos solos. Casi.', cost: 1600, radius: 182, magnet: 860, speedMult: 1 },
     { id: 'onda', icon: '💥', name: 'Lanzamemes de onda expansiva', description: 'Cada paso es una pequeña explosión de risas.', cost: 6500, radius: 252, magnet: 1100, speedMult: 1.03 },
@@ -211,6 +218,7 @@
 
   return {
     HUB, WORLD, ZONES, TOOLS, UPGRADES, BOTS, MAX_BOTS, BASE, SPECIALS,
-    ACHIEVEMENTS, PHRASES, MEME_CARDS, MEME_FACES, JUMP_ABILITY, TERRACE_REWARD_MULT
+    ACHIEVEMENTS, PHRASES, MEME_CARDS, MEME_FACES, JUMP_ABILITY, TERRACE_REWARD_MULT,
+    MANUAL_COLLECT
   };
 });

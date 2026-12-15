@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'meme-lokura-v7.1';
+const CACHE_VERSION = 'meme-lokura-v8';
 const APP_SHELL = [
   '.',
   'index.html',

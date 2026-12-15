@@ -392,6 +392,76 @@
   function collectMeme(state, zoneId, index) {
     return collectMemeInternal(state, zoneId, index, true);
   }
+
+  // ---------- Recogida manual inicial (v0.8.0) ----------
+  // Con las manos (nivel 0) no hay recogida automática: un clic o
+  // toque recoge exactamente un meme a alcance de la mano. Desde la
+  // red (nivel ≥ 1) la recogida vuelve a ser automática por radio.
+  function manualCollectActive(state) {
+    return Boolean(currentTool(state).manual);
+  }
+  function autoCollectActive(state) { return !manualCollectActive(state); }
+
+  /**
+   * Elige el meme manual bajo la mira: candidatos {x, y, taken,
+   * flying, claimedBy, unlocked} en coordenadas lógicas, origen del
+   * jugador y dirección de mirada (no hace falta normalizar).
+   * Solo cuentan los que están a alcance y dentro del cono de mira
+   * (opts.maxAngle en radianes, por defecto ~32°); gana el mejor
+   * compromiso entre estar centrado y estar cerca. Sin clic no hay
+   * recogida: esta función solo selecciona, no recoge nada.
+   */
+  function selectManualTarget(candidates, origin, forward, opts) {
+    const options = opts || {};
+    const reach = Number.isFinite(options.reach)
+      ? options.reach : DATA.MANUAL_COLLECT.reach;
+    const maxAngle = Number.isFinite(options.maxAngle)
+      ? options.maxAngle : 0.56;
+    const flen = Math.hypot(forward.x, forward.y);
+    if (!flen || !Array.isArray(candidates)) return null;
+    const fx = forward.x / flen;
+    const fy = forward.y / flen;
+    let best = null;
+    let bestScore = Infinity;
+    for (const meme of candidates) {
+      if (!meme || meme.taken || meme.flying || meme.claimedBy) continue;
+      if (meme.unlocked === false) continue;
+      const dx = meme.x - origin.x;
+      const dy = meme.y - origin.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > reach) continue;
+      // Encima del jugador (distancia ~0) cuenta como centrado.
+      const cos = distance < 1 ? 1 : (dx * fx + dy * fy) / distance;
+      const angle = Math.acos(Math.max(-1, Math.min(1, cos)));
+      if (angle > maxAngle) continue;
+      const score = angle + distance / reach * 0.18;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { meme, distance, angle };
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Recoge UN meme a mano tras un clic/toque. Valida herramienta
+   * manual, alcance y hueco en la mochila contando también los que
+   * ya vuelan hacia ella (opts.flyingCount). Fuera de alcance, con
+   * la mochila llena o ya con la red, no recoge nada.
+   */
+  function collectMemeManual(state, zoneId, index, opts) {
+    const options = opts || {};
+    if (!manualCollectActive(state)) return { ok: false, reason: 'not-manual' };
+    const distance = Number(options.distance);
+    if (!Number.isFinite(distance) || distance > DATA.MANUAL_COLLECT.reach) {
+      return { ok: false, reason: 'out-of-reach' };
+    }
+    const flyingCount = Math.max(0, Math.floor(options.flyingCount || 0));
+    if (state.backpack.count + flyingCount >= backpackCapacity(state)) {
+      return { ok: false, reason: 'full' };
+    }
+    return collectMemeInternal(state, zoneId, index, true);
+  }
   function collectMemeForBot(state, zoneId, index) {
     return collectMemeInternal(state, zoneId, index, false);
   }
@@ -613,6 +683,10 @@
     addRisas,
     collectMeme,
     collectMemeForBot,
+    manualCollectActive,
+    autoCollectActive,
+    selectManualTarget,
+    collectMemeManual,
     publishBackpack,
     publishBotCargo,
     unlockZone,

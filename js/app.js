@@ -1,5 +1,5 @@
 /*
- * Meme lokura v0.7.1 — mundo 3D en primera persona (Three.js).
+ * Meme lokura v0.8.0 — mundo 3D en primera persona (Three.js).
  *
  * Recoges memes en campos temáticos, los llevas en la mochila a
  * La Redacción (hub central) y los publicas por risas. Herramientas
@@ -57,6 +57,7 @@ const els = {
   minimap: $('minimap'), hubArrow: $('hub-arrow'), lookHint: $('look-hint'),
   jumpBtn: $('jump-btn'),
   crosshair: $('crosshair'), floaters: $('floaters'),
+  manualHint: $('manual-hint'),
   webglError: $('webgl-error'),
   memePopup: $('meme-popup'), memePopupTitle: $('meme-popup-title'),
   memePopupName: $('meme-popup-name'), memePopupDesc: $('meme-popup-desc'),
@@ -263,17 +264,27 @@ function refreshJumpButton() {
 window.addEventListener('blur', () => keysDown.clear());
 
 // Entrada táctil/ratón sin peleas:
-// - Ratón: clic en el mundo = pointer lock para mirar; arrastrar
-//   también mira (respaldo si el navegador no da pointer lock).
+// - Ratón: primer clic en el mundo = pointer lock para mirar (ese
+//   clic NO recoge); con el ratón capturado, clic izquierdo recoge
+//   el meme bajo la mira si llevas las manos (v0.8.0). Arrastrar
+//   también mira (respaldo sin pointer lock) y un arrastre nunca
+//   recoge al soltar.
 // - Táctil: mitad izquierda = joystick de movimiento; mitad
-//   derecha = arrastrar para mirar. Cada dedo, su puntero.
+//   derecha = arrastrar para mirar. Toque corto sin desplazamiento
+//   = recoger el meme tocado (con las manos); arrastre = mirar o
+//   mover el joystick. Cada dedo, su puntero.
 let joyPointerId = null;
 let joyOrigin = null;
 let joyVector = { x: 0, y: 0 };
+let joyDownAt = 0;
+let joyMoved = false;
 let lookPointerId = null;
 let lookLast = null;
+let lookDownAt = null;
+let lookMoved = false;
 let mouseDownAt = null;
 let mouseDragged = false;
+let pointerLockFailed = false; // si el navegador no captura, clic = recoger
 const isLocked = () => document.pointerLockElement === canvas;
 
 function exitPointerLock() {
@@ -293,6 +304,12 @@ canvas.addEventListener('wheel', (event) => {
 canvas.addEventListener('pointerdown', (event) => {
   if (panelOpen || memePopupOpen || !els.tutorial.hidden) return;
   if (event.pointerType === 'mouse') {
+    if (isLocked()) {
+      // Ratón ya capturado: el clic izquierdo es para recoger a
+      // mano (con herramienta automática no hace nada).
+      if (event.button === 0) tryManualCollect();
+      return;
+    }
     mouseDownAt = { x: event.clientX, y: event.clientY };
     mouseDragged = false;
     lookPointerId = event.pointerId;
@@ -304,6 +321,8 @@ canvas.addEventListener('pointerdown', (event) => {
     joyPointerId = event.pointerId;
     joyOrigin = { x: event.clientX, y: event.clientY };
     joyVector = { x: 0, y: 0 };
+    joyDownAt = performance.now();
+    joyMoved = false;
     els.joystick.hidden = false;
     els.joystick.style.left = event.clientX + 'px';
     els.joystick.style.top = event.clientY + 'px';
@@ -311,6 +330,8 @@ canvas.addEventListener('pointerdown', (event) => {
   } else if (lookPointerId === null) {
     lookPointerId = event.pointerId;
     lookLast = { x: event.clientX, y: event.clientY };
+    lookDownAt = { x: event.clientX, y: event.clientY, t: performance.now() };
+    lookMoved = false;
   } else {
     return;
   }
@@ -320,6 +341,7 @@ canvas.addEventListener('pointermove', (event) => {
   if (event.pointerId === joyPointerId && joyOrigin) {
     let dx = event.clientX - joyOrigin.x;
     let dy = event.clientY - joyOrigin.y;
+    if (Math.hypot(dx, dy) > 12) joyMoved = true;
     const len = Math.hypot(dx, dy);
     const max = 52;
     if (len > max) { dx = dx / len * max; dy = dy / len * max; }
@@ -334,24 +356,47 @@ canvas.addEventListener('pointermove', (event) => {
         Math.hypot(event.clientX - mouseDownAt.x, event.clientY - mouseDownAt.y) > 6) {
       mouseDragged = true;
     }
+    if (lookDownAt &&
+        Math.hypot(event.clientX - lookDownAt.x, event.clientY - lookDownAt.y) > 12) {
+      lookMoved = true;
+    }
     applyLook(dx, dy, event.pointerType === 'mouse' ? 1.15 : 1.7);
   }
 });
 function endPointer(event) {
+  const canAct = !panelOpen && !memePopupOpen && els.tutorial.hidden &&
+    event.type === 'pointerup';
   if (event.pointerId === joyPointerId) {
+    // Toque corto a la izquierda sin mover el joystick: recoger el
+    // meme tocado. Si hubo arrastre, era movimiento y no recoge.
+    const wasTap = canAct && !joyMoved &&
+      performance.now() - joyDownAt < 350;
     joyPointerId = null; joyOrigin = null; joyVector = { x: 0, y: 0 };
     els.joystick.hidden = true;
+    if (wasTap) tryManualCollect({ x: event.clientX, y: event.clientY });
   }
   if (event.pointerId === lookPointerId) {
     const wasMouseClick = event.pointerType === 'mouse' && !mouseDragged &&
       event.type === 'pointerup';
-    lookPointerId = null; lookLast = null; mouseDownAt = null;
-    if (wasMouseClick && !panelOpen && !memePopupOpen && els.tutorial.hidden && !isLocked() &&
-        canvas.requestPointerLock) {
-      try {
-        const promise = canvas.requestPointerLock();
-        if (promise && promise.catch) promise.catch(() => { /* arrastrar también mira */ });
-      } catch (err) { /* arrastrar también mira */ }
+    const wasTap = event.pointerType !== 'mouse' && canAct && !lookMoved &&
+      lookDownAt && performance.now() - lookDownAt.t < 350;
+    lookPointerId = null; lookLast = null; mouseDownAt = null; lookDownAt = null;
+    if (wasTap) {
+      // Toque corto a la derecha: recoger, no mirar.
+      tryManualCollect({ x: event.clientX, y: event.clientY });
+    } else if (wasMouseClick && canAct && !isLocked()) {
+      if (pointerLockFailed) {
+        // Sin pointer lock disponible, el clic recoge bajo la mira.
+        tryManualCollect();
+      } else if (canvas.requestPointerLock) {
+        // Primer clic: solo captura el ratón, no recoge.
+        try {
+          const promise = canvas.requestPointerLock();
+          if (promise && promise.catch) {
+            promise.catch(() => { pointerLockFailed = true; });
+          }
+        } catch (err) { pointerLockFailed = true; }
+      }
     }
   }
 }
@@ -621,9 +666,85 @@ function onZoneCleared(zoneId, keyEarned) {
   save();
 }
 
-// ---------- Recogida del jugador (imán + cadena explosiva) ----------
+// ---------- Recogida del jugador ----------
+// Con las manos (v0.8.0) la recogida es manual: un clic/toque, un
+// meme, a alcance de la mano y sin imán. Desde la red vuelve el
+// radio automático con cadena explosiva como hasta ahora.
+let manualTarget = null; // meme resaltado bajo la mira (solo manos)
+let handReachPulse = 0; // animación de la mano al recoger a mano
+let manualHintAt = 0; // última pista de mochila llena / sin alcance
 function backpackFree() {
-  return Logic.backpackCapacity(state) - state.backpack.count - flying.length;
+  // Los vuelos visuales manuales ya cuentan en backpack.count.
+  const inFlight = flying.filter((f) => !f.visualOnly).length;
+  return Logic.backpackCapacity(state) - state.backpack.count - inFlight;
+}
+const manualActive = () => Logic.manualCollectActive(state);
+
+// Meme alcanzable bajo la mira central (o null). Solo con las manos.
+function findManualTarget() {
+  if (!manualActive() || pitch > 0.35) return null;
+  const candidates = [];
+  memesNear(player.x, player.y, DATA.MANUAL_COLLECT.reach, (meme) => {
+    candidates.push({
+      meme, x: meme.x, y: meme.y, taken: meme.taken,
+      flying: meme.flying, claimedBy: meme.claimedBy,
+      unlocked: state.zones[meme.zoneId].unlocked
+    });
+  });
+  const picked = Logic.selectManualTarget(
+    candidates, player, lookForward());
+  return picked ? picked.meme.meme : null;
+}
+// Meme tocado en pantalla (móvil): el alcanzable cuya proyección
+// quede más cerca del toque. Sin cámara 3D, cae a la mira central.
+function findManualTargetAtScreen(point) {
+  if (!manualActive()) return null;
+  if (!camera3d || !point) return findManualTarget();
+  let best = null;
+  let bestPx = 76; // tolerancia de toque en píxeles de pantalla
+  memesNear(player.x, player.y, DATA.MANUAL_COLLECT.reach, (meme) => {
+    if (meme.taken || meme.flying || meme.claimedBy) return;
+    if (!state.zones[meme.zoneId].unlocked) return;
+    tmpVec.set(meme.x * S, meme.groundH + 0.85, meme.y * S)
+      .project(camera3d);
+    if (tmpVec.z > 1) return;
+    const sx = (tmpVec.x * 0.5 + 0.5) * window.innerWidth;
+    const sy = (-tmpVec.y * 0.5 + 0.5) * window.innerHeight;
+    const d = Math.hypot(sx - point.x, sy - point.y);
+    if (d < bestPx) { bestPx = d; best = meme; }
+  });
+  return best;
+}
+// Un clic/toque con las manos: recoge exactamente un meme si está
+// a alcance y cabe en la mochila; si no, la mano se estira en vacío.
+function tryManualCollect(screenPoint) {
+  if (!manualActive() || panelOpen || memePopupOpen ||
+      !els.tutorial.hidden) return false;
+  handReachPulse = 1;
+  const meme = screenPoint
+    ? findManualTargetAtScreen(screenPoint) : findManualTarget();
+  if (!meme) return false;
+  const distance = Math.hypot(meme.x - player.x, meme.y - player.y);
+  const result = Logic.collectMemeManual(state, meme.zoneId, meme.index, {
+    distance,
+    flyingCount: flying.filter((f) => !f.visualOnly).length
+  });
+  if (!result.ok) {
+    if (result.reason === 'full' &&
+        performance.now() - manualHintAt > 2500) {
+      manualHintAt = performance.now();
+      toast('🎒 Mochila llena: vuelve a 📰 La Redacción a publicar.');
+    }
+    return false;
+  }
+  meme.taken = true;
+  // Vuelo visual a la mochila; el meme ya cuenta en la mochila y
+  // los efectos (dorado/explosivo/limpieza) saltan al llegar.
+  flying.push({ meme, x: meme.x, y: meme.y, visualOnly: true, result });
+  if (manualTarget === meme) manualTarget = null;
+  save();
+  updateHud();
+  return true;
 }
 function startFlying(meme) {
   if (meme.taken || meme.flying || backpackFree() <= 0) return false;
@@ -635,13 +756,18 @@ function chainExplode(x, y) {
   rings.push({ x, y, born: performance.now(), maxR: DATA.SPECIALS.explosiveRadius, color: '#ff7b54' });
   burst(x, y, '#ff7b54', 26);
   shake = Math.min(10, shake + 6);
+  // A mano no hay cadena: sería recoger muchos sin clic, y el
+  // inicio es tedioso a propósito. La cadena vuelve con la red.
+  if (manualActive()) return;
   memesNear(x, y, DATA.SPECIALS.explosiveRadius, (meme) => {
     if (state.zones[meme.zoneId].unlocked) startFlying(meme);
   });
 }
 function updatePlayerCollect(dt) {
   const tool = Logic.currentTool(state);
-  if (backpackFree() > 0) {
+  // Con las manos NO se recoge por proximidad: solo con clic/toque
+  // (tryManualCollect). El radio automático empieza con la red.
+  if (!manualActive() && backpackFree() > 0) {
     memesNear(player.x, player.y, tool.radius, (meme) => {
       if (state.zones[meme.zoneId].unlocked) startFlying(meme);
     });
@@ -655,7 +781,10 @@ function updatePlayerCollect(dt) {
     if (d <= Math.max(26, step)) {
       flying.splice(i, 1);
       f.meme.flying = false;
-      const result = Logic.collectMeme(state, f.meme.zoneId, f.meme.index);
+      // Manual: ya se recogió al clicar (f.result); automático:
+      // se recoge ahora al llegar a la mochila.
+      const result = f.result ||
+        Logic.collectMeme(state, f.meme.zoneId, f.meme.index);
       if (result.ok) {
         f.meme.taken = true;
         if (result.type === 'golden') {
@@ -663,7 +792,9 @@ function updatePlayerCollect(dt) {
           burst(player.x, player.y, '#ffd166', 22);
           setTimeout(maybeGoldenVideoPopup, 900);
         } else if (result.type === 'explosive') {
-          floater(player.x, player.y - 46, '🧨 ¡Cadena!', '#ff9d76');
+          floater(player.x, player.y - 46,
+            manualActive() ? '🧨 ¡Boom! (a mano no hay cadena)' : '🧨 ¡Cadena!',
+            '#ff9d76');
           chainExplode(f.meme.x, f.meme.y);
         }
         if (result.clearedNow) onZoneCleared(f.meme.zoneId, result.keyEarned);
@@ -911,6 +1042,7 @@ let botModels = [];
 let toolModels = {};
 let viewmodel = null;
 let radiusRing = null;
+let manualRing = null; // contorno del meme alcanzable a mano
 let blobShadow = null;
 let publishRing = null;
 let zoneVisuals = {}; // id -> {ground, barrier, lockSign, baseColor}
@@ -4467,6 +4599,12 @@ function init3d() {
   radiusRing.rotation.x = Math.PI / 2;
   radiusRing.position.y = 0.12;
   scene.add(radiusRing);
+  // Contorno pulsante del meme que recogerías con un clic (manos).
+  manualRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 8, 40),
+    new THREE.MeshBasicMaterial({
+      color: 0x7ee787, transparent: true, opacity: 0.95, depthWrite: false }));
+  manualRing.visible = false;
+  scene.add(manualRing);
   const blobTex = canvasTexture(256, 256, (g, w, h) => {
     const grad = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
     grad.addColorStop(0, 'rgba(10,6,26,0.62)');
@@ -4544,14 +4682,18 @@ function render3d(now, dt) {
   lastBackpackCount = state.backpack.count;
   collectPulse = Math.max(0, collectPulse - dt * 4.2);
   const pulse = Math.sin(collectPulse * Math.PI);
+  handReachPulse = Math.max(0, handReachPulse - dt * 3.4);
+  const reachAnim = Math.sin(handReachPulse * Math.PI);
   viewmodel.position.set(
-    0.42 + (player.moving ? Math.sin(walkCycle) * 0.025 : 0) + swayX,
+    0.42 + (player.moving ? Math.sin(walkCycle) * 0.025 : 0) + swayX
+      - reachAnim * 0.14,
     -0.4 + (player.moving ? Math.abs(Math.cos(walkCycle)) * 0.035
-      : Math.sin(t * 1.8) * 0.008) + swayY - pulse * 0.045,
-    -0.85 + pulse * 0.05);
+      : Math.sin(t * 1.8) * 0.008) + swayY - pulse * 0.045
+      + reachAnim * 0.1,
+    -0.85 + pulse * 0.05 - reachAnim * 0.3);
   viewmodel.rotation.z =
     (player.moving ? Math.sin(walkCycle) * 0.05 : 0) + swayX * 1.1;
-  viewmodel.rotation.x = -pulse * 0.16 + swayY * 0.8;
+  viewmodel.rotation.x = -pulse * 0.16 + swayY * 0.8 - reachAnim * 0.35;
   const accretion = toolModels.agujero &&
     toolModels.agujero.getObjectByName('accretion');
   if (accretion) accretion.rotation.z = t * 3.2;
@@ -4587,7 +4729,43 @@ function render3d(now, dt) {
     radiusRing.geometry.dispose();
     radiusRing.geometry = new THREE.TorusGeometry(tool.radius * S, 0.05, 8, 72);
   }
-  radiusRing.material.opacity = 0.4 + Math.sin(t * 4) * 0.16;
+  radiusRing.material.opacity = manualActive()
+    ? 0.22 + Math.sin(t * 4) * 0.08
+    : 0.4 + Math.sin(t * 4) * 0.16;
+  radiusRing.material.color.set(manualActive() ? 0xffffff : 0xffb020);
+  // Objetivo manual bajo la mira: contorno, mira y pista.
+  manualTarget = manualActive() && !panelOpen && !memePopupOpen &&
+    els.tutorial.hidden ? findManualTarget() : null;
+  if (manualRing) {
+    manualRing.visible = Boolean(manualTarget);
+    if (manualTarget) {
+      manualRing.position.set(manualTarget.x * S,
+        manualTarget.groundH + 0.85 +
+          Math.sin(t * 2.4 + manualTarget.index * 1.7) * 0.14,
+        manualTarget.y * S);
+      manualRing.rotation.y = t * 2.2;
+      const ringScale = (manualTarget.type === 'golden' ? 1.45 : 1) *
+        (1 + Math.sin(t * 6) * 0.09);
+      manualRing.scale.setScalar(ringScale);
+      manualRing.material.color.set(
+        backpackFree() > 0 ? 0x7ee787 : 0xff6b5e);
+    }
+  }
+  els.crosshair.classList.toggle('target', Boolean(manualTarget));
+  els.crosshair.classList.toggle('full',
+    Boolean(manualTarget) && backpackFree() <= 0);
+  if (els.manualHint) {
+    const showHint = Boolean(manualTarget);
+    els.manualHint.hidden = !showHint;
+    if (showHint) {
+      const coarse = window.matchMedia &&
+        window.matchMedia('(pointer: coarse)').matches;
+      els.manualHint.textContent = backpackFree() <= 0
+        ? '🎒 Mochila llena: vuelve a 📰 La Redacción'
+        : coarse ? '👆 Toca el meme para recogerlo'
+          : '👆 Haz clic para recoger';
+    }
+  }
   blobShadow.position.x = player.x * S;
   blobShadow.position.y = groundY(player.x, player.y) + 0.07;
   blobShadow.position.z = player.y * S;
@@ -4629,7 +4807,8 @@ function render3d(now, dt) {
         meme.y * S);
       dummy.rotation.set(0, t * 0.9 + meme.index, 0);
       dummy.scale.setScalar(big * (meme.type === 'golden'
-        ? 1 + Math.sin(t * 5 + meme.index) * 0.08 : 1));
+        ? 1 + Math.sin(t * 5 + meme.index) * 0.08 : 1) *
+        (meme === manualTarget ? 1.18 + Math.sin(t * 6) * 0.05 : 1));
     }
     dummy.updateMatrix();
     meme.mesh.setMatrixAt(meme.instanceId, dummy.matrix);
@@ -4912,9 +5091,20 @@ function objectiveText() {
   if (nearHub(player.x, player.y, DATA.HUB.publishRadius)) {
     const next = Logic.nextTool(state);
     if (next && state.risas >= next.cost) {
-      return '🛒 Puedes comprar: ' + next.icon + ' ' + next.name;
+      return manualActive()
+        ? '🛒 Compra la 🥅 Red cazamemes y se acabó el clic a clic'
+        : '🛒 Puedes comprar: ' + next.icon + ' ' + next.name;
     }
-    return '🚶 Sal a un campo y recoge memes (WASD + ratón, o joystick + arrastrar)';
+    return manualActive()
+      ? '👆 Sal a un campo y recoge memes 1 a 1 a mano (clic/toque)'
+      : '🚶 Sal a un campo y recoge memes (WASD + ratón, o joystick + arrastrar)';
+  }
+  if (manualActive()) {
+    const falta = Math.max(0,
+      DATA.TOOLS[1].cost - state.risas - state.backpack.value);
+    return '👆 A mano, 1 a 1: clic/toque en cada meme' +
+      (falta > 0 ? ' · te faltan 😂 ' + fmt(falta) + ' para la 🥅 red'
+        : ' · ya te da para la 🥅 red en La Redacción');
   }
   const zone = zoneAt(player.x, player.y);
   if (zone && state.zones[zone.id].unlocked && !state.zones[zone.id].cleared) {
@@ -4997,13 +5187,19 @@ function renderShop() {
   const next = Logic.nextTool(state);
   if (next) {
     toolList.appendChild(shopButton(next.icon, next.name,
-      next.description + ' Radio ' + tool.radius + ' → ' + next.radius + '.',
+      next.description + (manualActive()
+        ? ' Alcance a mano ' + DATA.MANUAL_COLLECT.reachMeters +
+          ' m → radio automático ' + (next.radius * S).toFixed(1) + ' m.'
+        : ' Radio ' + tool.radius + ' → ' + next.radius + '.'),
       costHtml(next.cost),
       !atHub || state.risas < next.cost,
       () => {
+        const wasManual = manualActive();
         const result = Logic.buyTool(state);
         if (result.ok) {
-          toast('🧰 Nueva herramienta: ' + result.tool.icon + ' ' + result.tool.name);
+          toast(wasManual
+            ? '🥅 ¡Red cazamemes! Recogida automática: se acabó el clic a clic.'
+            : '🧰 Nueva herramienta: ' + result.tool.icon + ' ' + result.tool.name);
           burst(player.x, player.y, '#ffb020', 24);
           save(); renderShop(); updateHud();
         }
@@ -5014,7 +5210,10 @@ function renderShop() {
   }
   body.appendChild(toolList);
   body.appendChild(el('p', 'hint', 'Ahora llevas: ' + tool.icon + ' ' + tool.name +
-    ' (radio ' + tool.radius + ').'));
+    (manualActive()
+      ? ' (recogida manual 1 a 1, alcance ' +
+        DATA.MANUAL_COLLECT.reachMeters + ' m, sin imán).'
+      : ' (recogida automática, radio ' + tool.radius + ').')));
 
   body.appendChild(el('h3', null, '🦘 Habilidad'));
   const jumpList = el('ul', 'shop-list');
@@ -5391,6 +5590,10 @@ function renderSettings() {
     'Primera persona: haz clic en el mundo para capturar el ratón y ' +
     'mirar (Esc lo suelta); en móvil, joystick a la izquierda y ' +
     'arrastra a la derecha para mirar. La rueda del ratón ajusta el zoom. ' +
+    (manualActive()
+      ? 'Con las 👐 manos recoges 1 a 1: clic (ratón capturado) o ' +
+        'toque corto sobre cada meme a alcance; la 🥅 red automatiza. '
+      : '') +
     (state.jumpUnlocked
       ? 'Salto: Espacio o botón ⬆️ en móvil.'
       : 'El salto se desbloquea en la tienda con las 👟 Zapatillas con muelles.')));
@@ -5467,7 +5670,7 @@ function renderSettings() {
   helpActions.appendChild(helpBtn);
   body.appendChild(helpActions);
   const privacy = el('p', 'hint');
-  privacy.innerHTML = 'Meme lokura v0.7.1 · <a href="privacy.html">Política de privacidad</a>';
+  privacy.innerHTML = 'Meme lokura v0.8.0 · <a href="privacy.html">Política de privacidad</a>';
   body.appendChild(privacy);
 
   body.appendChild(el('h3', null, '⚠️ Zona peligrosa'));

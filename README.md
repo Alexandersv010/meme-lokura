@@ -1,7 +1,7 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.7.1): recorres una isla 3D low-poly
+sobre memes y frases virales (v0.8.0): recorres una isla 3D low-poly
 con relieve
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
@@ -53,9 +53,16 @@ el mundo 3D necesita **WebGL**.
 
 **Controles (primera persona):** **WASD / flechas** para moverte
 relativo a la mirada y **ratón** para mirar: haz clic en el mundo
-para capturarlo (pointer lock) y `Esc` lo suelta; arrastrar también
-mira y la **rueda** ajusta el zoom. En **móvil** (siempre en horizontal): joystick virtual a
-la izquierda para moverte y arrastrar a la derecha para mirar. `E`
+para capturarlo (pointer lock; ese primer clic solo captura) y `Esc`
+lo suelta; arrastrar también mira y la **rueda** ajusta el zoom. En
+**móvil** (siempre en horizontal): joystick virtual a la izquierda
+para moverte y arrastrar a la derecha para mirar. **Al principio
+recoges a mano, meme a meme**: con las 👐 *Manos desnudas* no hay
+imán ni recogida por proximidad; acércate a 2,2 m y haz **clic**
+(ratón capturado, sobre el meme resaltado bajo la mira) o **toque
+corto** sobre el meme en móvil. Un clic, un meme: el inicio es
+tedioso a propósito hasta comprar la 🥅 *Red cazamemes* (😂 50),
+que devuelve la recogida automática por radio. `E`
 abre la tienda, `M` las zonas y `Esc` cierra los paneles. El
 **salto** se desbloquea en la tienda con las 👟 *Zapatillas con
 muelles* (😂 200): **Espacio** en escritorio o botón ⬆️ en móvil. En
@@ -64,16 +71,20 @@ invertir el eje Y y la sensibilidad. Hay minimapa y flecha al hub
 cuando la mochila está llena.
 
 - **El bucle:** sal de La Redacción (hub central) a un campo, recoge
-  memes al pasar sobre ellos, llena la **mochila** y vuelve al hub
+  memes (al principio 1 a 1 a mano con clic/toque; con herramienta,
+  automáticamente por radio al pasar cerca), llena la **mochila** y vuelve al hub
   para **publicarlos** y convertirlos en risas 😂. El HUD muestra
   risas, mochila, zona actual, memes restantes y % limpio.
 - **4 zonas** temáticas con cientos de memes cada una: 🕸️ *Foro
   perdido*, 💬 *Grupo de WhatsApp*, 📱 *Para Ti* y 🔴 *Directo
   infinito*. Al limpiarse pasan de gris/caos a color y luz.
-- **Herramientas** (en la tienda de La Redacción): 👐 manos → 🥅 red
-  cazamemes → 🌀 aspiradora de memes → 🧲 imán viral → 💥 lanzamemes
-  de onda expansiva → 🕳️ agujero negro viral, con radio de recogida
-  creciente. Mejoras por niveles: mochila, velocidad, valor por meme
+- **Herramientas** (en la tienda de La Redacción): 👐 manos
+  (recogida manual 1 a 1 con clic/toque a 2,2 m, sin imán) → 🥅 red
+  cazamemes (😂 50, recogida automática por radio) → 🌀 aspiradora
+  de memes → 🧲 imán viral → 💥 lanzamemes de onda expansiva → 🕳️
+  agujero negro viral, con radio de recogida creciente. Con la
+  mochila inicial de 12 y el Foro a 1 risa/meme, la red llega tras
+  unos 50 clics y 5 viajes a publicar: tedioso, pero alcanzable. Mejoras por niveles: mochila, velocidad, valor por meme
   y motores/cajas de bots.
 - **Bots ayudantes:** 🤖 recogedores y 🛸 drones virales que recogen
   memes por los campos y los llevan a La Redacción solos (se ven
@@ -85,7 +96,9 @@ cuando la mochila está llena.
   **nueva temporada**: los campos se rellenan a cambio de una ★
   estrella viral (+10 % permanente), conservando equipo y bots.
 - **Especiales:** 🌟 memes dorados (×50) y 🧨 memes explosivos que
-  recogen en cadena todo lo que haya alrededor.
+  recogen en cadena todo lo que haya alrededor (la cadena solo
+  funciona con herramienta automática; a mano el explosivo es un
+  meme más, clic a clic).
 - **13 logros**, **12 frases coleccionables** y **28 tarjetas de
   memes reales** desbloqueables por hitos: 16 imágenes y 6 vídeos
   virales con **licencia libre** de Wikimedia Commons (dominio
@@ -108,6 +121,15 @@ cuando la mochila está llena.
   subir: hace falta el salto desbloqueable. Ningún meme normal ni
   la progresión principal exigen saltar, y la barrera de las zonas
   bloqueadas sigue impidiendo el paso aunque saltes.
+- **Inicio manual tedioso (v0.8.0):** con las manos cada meme se
+  recoge de uno en uno haciendo clic (escritorio, con el ratón
+  capturado y el meme resaltado bajo la mira) o tocándolo (móvil,
+  toque corto sin arrastrar), solo a 2,2 m y si cabe en la mochila.
+  Sin clic no se recoge nada al pasar por encima. Al comprar la
+  🥅 red por 😂 50 vuelve la recogida automática por radio de
+  siempre, y bots/drones no cambian. Las partidas con herramienta
+  ya comprada no notan el cambio; las que estén con las manos
+  pasan a manual.
 - **Firma estable y horizontal (v0.7.1):** el APK de Android se
   firma siempre con la misma clave (guardada como secreto de
   GitHub Actions, nunca en el repo), así las nuevas versiones se
