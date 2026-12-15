@@ -1,4 +1,4 @@
-/* Meme lokura v0.5.0 — mundo 3D en primera persona + HUD/paneles */
+/* Meme lokura v0.6.0 — mundo 3D en primera persona + HUD/paneles */
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%; overflow: hidden;
@@ -55,6 +55,18 @@ html, body {
   position: absolute; top: 6px; right: 8px; width: 10px; height: 10px;
   border-radius: 50%; background: #ffb020; border: 2px solid #2b1a52;
 }
+
+.jump-btn {
+  position: fixed; z-index: 11; right: 1.1rem; bottom: 6.2rem;
+  width: 68px; height: 68px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.45);
+  background: rgba(43,26,82,.72); color: #fff; font-size: 1.7rem;
+  display: none; align-items: center; justify-content: center;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.jump-btn:active { transform: scale(.93); background: rgba(106,79,208,.85); }
+.jump-btn[hidden] { display: none !important; }
+@media (pointer: coarse) { .jump-btn { display: flex; } }
 
 .joystick {
   position: fixed; z-index: 9; width: 110px; height: 110px; border-radius: 50%;

@@ -1,5 +1,5 @@
 /*
- * Meme lokura — datos del juego (v0.4.0).
+ * Meme lokura — datos del juego (v0.6.0).
  *
  * Incremental «simulador de tarea física»: un mundo cenital con un hub
  * central («La Redacción») y campos llenos de memes que hay que recoger
@@ -83,6 +83,18 @@
     }
   ];
   const MAX_BOTS = 40;
+
+  // Habilidad de salto (v0.6.0): compra única en la tienda. 200 risas
+  // ≈ mitad del Foro perdido en base (300 memes × 1) o unos pocos
+  // viajes al Grupo de WhatsApp; abre las terrazas elevadas con cofre.
+  const JUMP_ABILITY = {
+    id: 'salto', icon: '👟', name: 'Zapatillas con muelles',
+    description: 'Desbloquea el salto (Espacio / botón ⬆️) para subir a las terrazas elevadas con cofre.',
+    cost: 200
+  };
+  // Cofre de terraza: risas = valor base de la zona × este factor
+  // (× multiplicador de valor), una vez por temporada y terraza.
+  const TERRACE_REWARD_MULT = 150;
 
   const BASE = {
     backpackCapacity: 12,
@@ -199,6 +211,6 @@
 
   return {
     HUB, WORLD, ZONES, TOOLS, UPGRADES, BOTS, MAX_BOTS, BASE, SPECIALS,
-    ACHIEVEMENTS, PHRASES, MEME_CARDS, MEME_FACES
+    ACHIEVEMENTS, PHRASES, MEME_CARDS, MEME_FACES, JUMP_ABILITY, TERRACE_REWARD_MULT
   };
 });

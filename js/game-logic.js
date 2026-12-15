@@ -1,5 +1,5 @@
 /*
- * Meme lokura — lógica pura del juego v0.2.0 (sin DOM ni almacenamiento).
+ * Meme lokura — lógica pura del juego v0.6.0 (sin DOM ni almacenamiento).
  *
  * Incremental «simulador de tarea física»: recoger memes en campos,
  * llevarlos en la mochila a La Redacción y publicarlos por risas;
@@ -61,6 +61,8 @@
       player: { x: 0, y: 90 },
       phrases: ['inicio'],
       memeCards: [], // tarjetas de memes reales desbloqueadas (v0.4.0)
+      jumpUnlocked: false, // zapatillas con muelles (v0.6.0)
+      terracesClaimed: {}, // cofres de terraza cobrados esta temporada
       achievements: [],
       tutorialSeen: false,
       stats: {
@@ -163,6 +165,13 @@
         state.player.y = Math.min(DATA.WORLD.maxY, Math.max(DATA.WORLD.minY, py));
       }
       state.tutorialSeen = Boolean(raw.tutorialSeen);
+      // v0.6.0: partidas viejas sin estos campos = sin salto ni cofres.
+      state.jumpUnlocked = Boolean(raw.jumpUnlocked);
+      const claimed = raw.terracesClaimed && typeof raw.terracesClaimed === 'object'
+        ? raw.terracesClaimed : {};
+      DATA.ZONES.forEach((z) => {
+        if (claimed[z.id]) state.terracesClaimed[z.id] = true;
+      });
       const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
       state.stats.playSeconds = finiteNonNegative(stats.playSeconds);
       state.stats.collected = Math.floor(finiteNonNegative(stats.collected));
@@ -310,6 +319,31 @@
     };
   }
 
+  // ---------- Salto y terrazas elevadas (v0.6.0) ----------
+  function buyJump(state) {
+    if (state.jumpUnlocked) return { ok: false, reason: 'owned' };
+    const cost = DATA.JUMP_ABILITY.cost;
+    if (state.risas < cost) return { ok: false, cost };
+    state.risas -= cost;
+    state.jumpUnlocked = true;
+    return { ok: true, cost };
+  }
+  function terraceReward(state, zoneId) {
+    const def = zoneDef(zoneId);
+    if (!def) return 0;
+    return Math.round(def.value * DATA.TERRACE_REWARD_MULT * valueMultiplier(state));
+  }
+  /** Cobra el cofre de una terraza (una vez por temporada). */
+  function claimTerrace(state, zoneId) {
+    if (!zoneDef(zoneId) || !state.zones[zoneId].unlocked) return { ok: false };
+    if (!state.terracesClaimed) state.terracesClaimed = {};
+    if (state.terracesClaimed[zoneId]) return { ok: false, reason: 'claimed' };
+    const gained = terraceReward(state, zoneId);
+    state.terracesClaimed[zoneId] = true;
+    addRisas(state, gained);
+    return { ok: true, gained };
+  }
+
   // ---------- Recoger, publicar, desbloquear ----------
   function addRisas(state, amount) {
     const value = finiteNonNegative(amount);
@@ -402,6 +436,7 @@
     state.stars += 1;
     state.seasons += 1;
     state.keys = 0;
+    state.terracesClaimed = {}; // los cofres se reponen cada temporada
     state.backpack.count = 0;
     state.backpack.value = 0;
     DATA.ZONES.forEach((z, i) => {
@@ -572,6 +607,9 @@
     botCost,
     buyBot,
     botStats,
+    buyJump,
+    terraceReward,
+    claimTerrace,
     addRisas,
     collectMeme,
     collectMemeForBot,

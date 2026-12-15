@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'meme-lokura-v5';
+const CACHE_VERSION = 'meme-lokura-v6';
 const APP_SHELL = [
   '.',
   'index.html',
@@ -13,6 +13,7 @@ const APP_SHELL = [
   'js/config.js',
   'js/data.js',
   'js/game-logic.js',
+  'js/terrain.js',
   'js/save-adapter.js',
   'js/supabase-sync.js',
   'js/app.js',

@@ -9,6 +9,7 @@ const assert = require('node:assert');
 const Logic = require('../js/game-logic.js');
 const Save = require('../js/save-adapter.js');
 const DATA = require('../js/data.js');
+const Terrain = require('../js/terrain.js');
 
 let passed = 0;
 function test(name, fn) {
@@ -17,7 +18,7 @@ function test(name, fn) {
   console.log('  ✓ ' + name);
 }
 
-console.log('Meme lokura v0.4.0 — pruebas de lógica');
+console.log('Meme lokura v0.6.0 — pruebas de lógica y terreno');
 
 test('hay 4 zonas con cientos de memes y solo la primera abierta', () => {
   assert.strictEqual(DATA.ZONES.length, 4);
@@ -333,6 +334,128 @@ test('tarjetas de memes reales: desbloqueo por hitos y guardado compatible', () 
   assert.deepStrictEqual(Logic.sanitizeState(old).memeCards, []);
   old.memeCards = ['lolcat-wiki', 'inventada', 'lolcat-wiki'];
   assert.deepStrictEqual(Logic.sanitizeState(old).memeCards, ['lolcat-wiki']);
+});
+
+test('salto: compra única, precio y partida vieja sin salto', () => {
+  const state = Logic.createInitialState(0);
+  assert.strictEqual(state.jumpUnlocked, false);
+  assert.strictEqual(Logic.buyJump(state).ok, false);
+  Logic.addRisas(state, DATA.JUMP_ABILITY.cost);
+  assert.strictEqual(Logic.buyJump(state).ok, true);
+  assert.strictEqual(state.jumpUnlocked, true);
+  assert.strictEqual(state.risas, 0);
+  assert.strictEqual(Logic.buyJump(state).ok, false);
+  const old = JSON.parse(JSON.stringify(Logic.createInitialState(0)));
+  delete old.jumpUnlocked;
+  delete old.terracesClaimed;
+  const sanitized = Logic.sanitizeState(old);
+  assert.strictEqual(sanitized.jumpUnlocked, false);
+  assert.deepStrictEqual(sanitized.terracesClaimed, {});
+});
+
+test('cofres de terraza: recompensa por zona, única por temporada', () => {
+  const state = Logic.createInitialState(0);
+  assert.strictEqual(Logic.claimTerrace(state, 'whatsapp').ok, false); // bloqueada
+  const first = Logic.claimTerrace(state, 'foro');
+  assert.strictEqual(first.ok, true);
+  assert.strictEqual(first.gained, 150); // 1 × 150 × multiplicador 1
+  assert.strictEqual(Logic.claimTerrace(state, 'foro').ok, false);
+  // Nueva temporada: cofres repuestos, salto conservado.
+  state.jumpUnlocked = true;
+  DATA.ZONES.forEach((z) => {
+    state.zones[z.id].unlocked = true;
+    state.zones[z.id].cleared = true;
+    state.zones[z.id].taken = '1'.repeat(z.count);
+  });
+  assert.strictEqual(Logic.newSeason(state).ok, true);
+  assert.strictEqual(state.jumpUnlocked, true);
+  assert.strictEqual(Logic.claimTerrace(state, 'foro').ok, true);
+});
+
+test('isla orgánica: contiene todos los memes y no es un cuadrado', () => {
+  // Posiciones deterministas igual que buildWorld en app.js.
+  const mulberry32 = (seed) => {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  let total = 0;
+  DATA.ZONES.forEach((zone) => {
+    const rng = mulberry32(zone.seed);
+    const margin = 42;
+    const cols = Math.ceil(Math.sqrt(zone.count * zone.w / zone.h));
+    const rows = Math.ceil(zone.count / cols);
+    const cellW = (zone.w - margin * 2) / cols;
+    const cellH = (zone.h - margin * 2) / rows;
+    for (let i = 0; i < zone.count; i += 1) {
+      const x = zone.x + margin + ((i % cols) + 0.18 + rng() * 0.64) * cellW;
+      const y = zone.y + margin +
+        (Math.floor(i / cols) + 0.18 + rng() * 0.64) * cellH;
+      rng(); // cara del meme
+      total += 1;
+      assert.ok(Terrain.islandSDF(x, y) < -40, 'meme fuera de la isla');
+      assert.ok(Terrain.insideZone(zone, x, y), 'meme fuera de su lóbulo');
+      assert.ok(!Terrain.terraceAt(x, y), 'meme normal sobre una terraza');
+    }
+  });
+  assert.strictEqual(total, 1940);
+  // Las esquinas del rectángulo viejo quedan fuera (no es cuadrado)
+  // y los lóbulos no se solapan ni invaden el hub.
+  assert.ok(Terrain.islandSDF(-1720, -1340) > 0);
+  DATA.ZONES.forEach((zone) => {
+    assert.ok(!Terrain.insideZone(zone, 0, 0), 'lóbulo sobre el hub');
+  });
+  const clamped = Terrain.clampToIsland(-2400, -1900);
+  assert.ok(Terrain.insideIsland(clamped.x, clamped.y));
+});
+
+test('relieve: cotas por zona, altura determinista y rutas suaves', () => {
+  const centerH = (id) => {
+    const c = Terrain.zoneCenter(DATA.ZONES.find((z) => z.id === id));
+    return Terrain.heightAt(c.x, c.y);
+  };
+  assert.ok(centerH('directo') > centerH('foro'));
+  assert.ok(centerH('foro') > centerH('whatsapp'));
+  assert.ok(centerH('whatsapp') > Terrain.HUB_ELEVATION - 0.6);
+  assert.ok(centerH('parati') < -0.8); // hondonada
+  assert.strictEqual(Terrain.heightAt(123, -456), Terrain.heightAt(123, -456));
+  // Pendiente máxima en los senderos hub → zonas: transitable.
+  Terrain.PATHS.forEach((path) => {
+    const samples = Terrain.pathSamples(path, 30);
+    for (let i = 1; i < samples.length; i += 1) {
+      const distM = Math.hypot(samples[i].x - samples[i - 1].x,
+        samples[i].y - samples[i - 1].y) * 0.05;
+      const slope = Math.abs(Terrain.heightAt(samples[i].x, samples[i].y) -
+        Terrain.heightAt(samples[i - 1].x, samples[i - 1].y)) / distM;
+      assert.ok(slope < 0.45, 'sendero demasiado empinado: ' + slope);
+    }
+  });
+});
+
+test('terrazas: a pie no se suben, con el salto sí se aterriza', () => {
+  // Física del salto de app.js: v=10,3 m/s, g=18 → ápice ≈2,95 m.
+  const apex = 10.3 * 10.3 / (2 * 18);
+  Terrain.TERRACES.forEach((t) => {
+    const top = Terrain.heightAt(t.x, t.y);
+    assert.ok(top - t.baseH > 2.2, 'terraza poco elevada');
+    // Desde el pie (4 direcciones) el escalón bloquea a pie…
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+      const footX = t.x + dx * (t.r + 26);
+      const footY = t.y + dy * (t.r + 26);
+      const footH = Terrain.heightAt(footX, footY);
+      const edgeX = t.x + dx * (t.r - 26);
+      const edgeY = t.y + dy * (t.r - 26);
+      assert.strictEqual(Terrain.canStepTo(edgeX, edgeY, footH), false,
+        'se podría subir caminando a ' + t.id);
+      // …pero el ápice del salto supera el borde y se aterriza.
+      assert.ok(footH + apex > Terrain.heightAt(edgeX, edgeY),
+        'el salto no alcanza ' + t.id);
+    });
+  });
 });
 
 console.log('\n' + passed + ' pruebas superadas.');

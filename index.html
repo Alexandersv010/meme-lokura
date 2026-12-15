@@ -51,6 +51,8 @@
     <button type="button" id="btn-settings" class="dock-btn">⚙️<span>Ajustes</span></button>
   </nav>
 
+  <button type="button" id="jump-btn" class="jump-btn" hidden aria-label="Saltar">⬆️</button>
+
   <div id="joystick" class="joystick" hidden aria-hidden="true">
     <div id="joystick-knob" class="joystick-knob"></div>
   </div>
@@ -74,6 +76,7 @@
       <ul>
         <li>👀 Ahora es <strong>3D en primera persona</strong>: <strong>WASD / flechas</strong> para moverte y <strong>ratón</strong> para mirar (haz clic en el mundo; <strong>Esc</strong> lo suelta).</li>
         <li>📱 En móvil: <strong>joystick</strong> a la izquierda para moverte y <strong>arrastra a la derecha</strong> para mirar.</li>
+        <li>🏝️ El mapa es una <strong>isla con relieve</strong>: colinas, hondonadas y senderos curvos. Junto a tres zonas hay <strong>terrazas elevadas con cofre 🧰</strong> a las que solo se sube <strong>saltando</strong>: desbloquea las 👟 <strong>Zapatillas con muelles</strong> en la tienda (<strong>Espacio</strong> o botón ⬆️ en móvil).</li>
         <li>🎒 Al llenar la mochila, vuelve a La Redacción para publicar.</li>
         <li>🛒 En La Redacción compras herramientas, mejoras y bots ayudantes.</li>
         <li>🧹 Limpia un campo al 100 % para ganar una <strong>🔑 llave viral</strong> y abrir otra zona.</li>
@@ -110,6 +113,7 @@
   <script src="js/config.js"></script>
   <script src="js/data.js"></script>
   <script src="js/game-logic.js"></script>
+  <script src="js/terrain.js"></script>
   <script src="js/save-adapter.js"></script>
   <script src="js/supabase-sync.js"></script>
   <script type="module" src="js/app.js"></script>

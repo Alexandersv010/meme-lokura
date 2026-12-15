@@ -1,7 +1,8 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.5.0): recorres un mundo 3D low-poly
+sobre memes y frases virales (v0.6.0): recorres una isla 3D low-poly
+con relieve
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
 herramientas con radio creciente y bots ayudantes, limpia cada campo
@@ -55,7 +56,9 @@ relativo a la mirada y **ratón** para mirar: haz clic en el mundo
 para capturarlo (pointer lock) y `Esc` lo suelta; arrastrar también
 mira y la **rueda** ajusta el zoom. En **móvil**: joystick virtual a
 la izquierda para moverte y arrastrar a la derecha para mirar. `E`
-abre la tienda, `M` las zonas y `Esc` cierra los paneles. En
+abre la tienda, `M` las zonas y `Esc` cierra los paneles. El
+**salto** se desbloquea en la tienda con las 👟 *Zapatillas con
+muelles* (😂 200): **Espacio** en escritorio o botón ⬆️ en móvil. En
 **Ajustes** puedes cambiar la calidad gráfica (Automática/Alta/Baja),
 invertir el eje Y y la sensibilidad. Hay minimapa y flecha al hub
 cuando la mochila está llena.
@@ -92,6 +95,19 @@ cuando la mochila está llena.
   tarjetas desbloqueadas rotan en las pantallas de La Redacción y
   de cada zona, hay una pantalla de vídeo en el hub y un popup al
   desbloquear (y vídeo de celebración con los memes dorados).
+- **Isla con relieve y salto (v0.6.0):** el mapa ya no es un
+  cuadrado: es una meseta de contorno irregular con acantilado y
+  agua alrededor, zonas con forma de lóbulo orgánico, senderos
+  curvos desde La Redacción y cota propia por zona (🕸️ Foro en
+  colina, 💬 WhatsApp en bancal, 📱 Para Ti en hondonada neón y
+  🔴 Directo en terraza alta). Subes y bajas con el terreno, con
+  hierba/flores/arbustos/rocas instanciados, árboles y montañas
+  lejanas entre niebla para dar profundidad. Junto a tres zonas hay
+  **terrazas elevadas con cofre 🧰** (risas proporcionales a la
+  zona, una vez por temporada) a las que caminando no se puede
+  subir: hace falta el salto desbloqueable. Ningún meme normal ni
+  la progresión principal exigen saltar, y la barrera de las zonas
+  bloqueadas sigue impidiendo el paso aunque saltes.
 - **Texturas procedurales (v0.5.0):** todo el arte 3D se genera por
   código con canvas 2D al arrancar (sin assets externos): suelos
   temáticos por zona (hierba, baldosas de chat, rejilla neón, tarima),
@@ -119,6 +135,7 @@ js/config.example.js        Ejemplo de configuración activada
 js/data.js                  Zonas, herramientas, bots, mejoras, logros, frases y tarjetas
 assets/memes/               Imágenes/vídeos de memes con licencia libre (atribución en el juego)
 js/game-logic.js            Lógica pura del juego (probable con Node)
+js/terrain.js               Isla orgánica, relieve, senderos y terrazas (puro)
 js/save-adapter.js          Guardado local, código exportable y conflictos
 js/supabase-sync.js         Supabase Auth (Google, PKCE) + tabla de partidas
 js/app.js                   Mundo 3D (Three.js): escena, cámara FP, controles, bots
