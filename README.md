@@ -1,7 +1,7 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.4.0): recorres un mundo 3D low-poly
+sobre memes y frases virales (v0.5.0): recorres un mundo 3D low-poly
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
 herramientas con radio creciente y bots ayudantes, limpia cada campo
@@ -92,6 +92,17 @@ cuando la mochila está llena.
   tarjetas desbloqueadas rotan en las pantallas de La Redacción y
   de cada zona, hay una pantalla de vídeo en el hub y un popup al
   desbloquear (y vídeo de celebración con los memes dorados).
+- **Texturas procedurales (v0.5.0):** todo el arte 3D se genera por
+  código con canvas 2D al arrancar (sin assets externos): suelos
+  temáticos por zona (hierba, baldosas de chat, rejilla neón, tarima),
+  adoquín en pasillos, edificio de ladrillo con tejado de tejas,
+  madera/corteza/hojas, metal pintado con desgaste, cartón con
+  etiqueta, orbes brillantes (dorados metálicos, explosivos tipo
+  dinamita), bots/drones con paneles y luces, y personaje en primera
+  persona con brazos/manos, herramientas con materiales propios,
+  mochila de tela y piernas visibles al mirar abajo. Tamaño de
+  textura según calidad (Baja 256, Alta 512/1024), con mipmaps,
+  anisotropía y relieve (bump) reutilizando las mismas imágenes.
 - **Guardado automático local** (formato v2, con migración suave
   desde la partida clicker v1), estadísticas y borrado de partida con
   doble confirmación.
