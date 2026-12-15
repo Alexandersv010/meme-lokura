@@ -1,5 +1,5 @@
 /*
- * Meme lokura v0.3.0 — mundo 3D en primera persona (Three.js).
+ * Meme lokura v0.4.0 — mundo 3D en primera persona (Three.js).
  *
  * Recoges memes en campos temáticos, los llevas en la mochila a
  * La Redacción (hub central) y los publicas por risas. Herramientas
@@ -9,7 +9,8 @@
  * La economía/progresión vive en game-logic.js (pura y probada);
  * el guardado en save-adapter.js y la nube en supabase-sync.js.
  * Este archivo simula el mundo, modela la escena 3D (todo
- * procedural, sin assets externos) y escucha controles.
+ * procedural + tarjetas de memes reales con licencia libre en
+ * assets/memes/ con atribución) y escucha controles.
  * Three.js está vendorizado en js/vendor/ (MIT, sin CDN).
  */
 import * as THREE from './vendor/three.module.js';
@@ -54,7 +55,11 @@ const els = {
   modalConfirm: $('modal-confirm'), modalCancel: $('modal-cancel'),
   minimap: $('minimap'), hubArrow: $('hub-arrow'), lookHint: $('look-hint'),
   crosshair: $('crosshair'), floaters: $('floaters'),
-  webglError: $('webgl-error')
+  webglError: $('webgl-error'),
+  memePopup: $('meme-popup'), memePopupTitle: $('meme-popup-title'),
+  memePopupName: $('meme-popup-name'), memePopupDesc: $('meme-popup-desc'),
+  memePopupMedia: $('meme-popup-media'), memePopupCredit: $('meme-popup-credit'),
+  memePopupClose: $('meme-popup-close')
 };
 
 // Ajustes gráficos locales (fuera de la partida sincronizada).
@@ -211,7 +216,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
   }
   keysDown.add(k);
-  if (k === 'escape') closePanel();
+  if (k === 'escape') { if (memePopupOpen) closeMemePopup(); else closePanel(); }
   if (k === 'e') togglePanel('shop');
   if (k === 'm' || k === 'tab') { event.preventDefault(); togglePanel('zones'); }
 });
@@ -237,7 +242,7 @@ function exitPointerLock() {
 }
 document.addEventListener('pointerlockchange', updateLookHint);
 document.addEventListener('mousemove', (event) => {
-  if (isLocked() && !panelOpen && els.tutorial.hidden) {
+  if (isLocked() && !panelOpen && !memePopupOpen && els.tutorial.hidden) {
     applyLook(event.movementX || 0, event.movementY || 0);
   }
 });
@@ -247,7 +252,7 @@ canvas.addEventListener('wheel', (event) => {
 }, { passive: false });
 
 canvas.addEventListener('pointerdown', (event) => {
-  if (panelOpen || !els.tutorial.hidden) return;
+  if (panelOpen || memePopupOpen || !els.tutorial.hidden) return;
   if (event.pointerType === 'mouse') {
     mouseDownAt = { x: event.clientX, y: event.clientY };
     mouseDragged = false;
@@ -302,7 +307,7 @@ function endPointer(event) {
     const wasMouseClick = event.pointerType === 'mouse' && !mouseDragged &&
       event.type === 'pointerup';
     lookPointerId = null; lookLast = null; mouseDownAt = null;
-    if (wasMouseClick && !panelOpen && els.tutorial.hidden && !isLocked() &&
+    if (wasMouseClick && !panelOpen && !memePopupOpen && els.tutorial.hidden && !isLocked() &&
         canvas.requestPointerLock) {
       try {
         const promise = canvas.requestPointerLock();
@@ -316,8 +321,8 @@ canvas.addEventListener('pointercancel', endPointer);
 
 function updateLookHint() {
   const fine = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
-  els.lookHint.hidden = !(fine && !isLocked() && !panelOpen && els.tutorial.hidden);
-  els.crosshair.hidden = Boolean(panelOpen) || !els.tutorial.hidden;
+  els.lookHint.hidden = !(fine && !isLocked() && !panelOpen && !memePopupOpen && els.tutorial.hidden);
+  els.crosshair.hidden = Boolean(panelOpen) || memePopupOpen || !els.tutorial.hidden;
 }
 
 function inputVector() {
@@ -355,9 +360,211 @@ function floater(x, y, text, color) {
 }
 // burst() y la animación de partículas viven en la sección 3D.
 
+
+// ---------- Tarjetas de memes reales (v0.4.0) ----------
+let memePopupOpen = false;
+let memePopupQueue = [];
+let lastGoldenPopupAt = 0;
+const unlockedCards = () => (DATA.MEME_CARDS || [])
+  .filter((c) => (state.memeCards || []).includes(c.id));
+const METRIC_HINTS = {
+  collected: (n) => 'Recoge ' + fmt(n) + ' memes',
+  published: (n) => 'Publica ' + fmt(n) + ' memes',
+  totalLifetime: (n) => 'Consigue ' + fmt(n) + ' risas históricas',
+  zonesCleared: (n) => 'Limpia ' + n + (n === 1 ? ' zona' : ' zonas') + ' al 100 %',
+  goldenMemes: (n) => 'Recoge ' + n + (n === 1 ? ' meme dorado' : ' memes dorados'),
+  explosiveMemes: (n) => 'Detona ' + n + (n === 1 ? ' meme explosivo' : ' memes explosivos'),
+  botsTotal: (n) => 'Ten ' + n + (n === 1 ? ' bot ayudante' : ' bots ayudantes'),
+  seasons: (n) => 'Completa ' + n + (n === 1 ? ' temporada' : ' temporadas')
+};
+const cardHint = (card) => (METRIC_HINTS[card.metric] || (() => 'Sigue jugando'))(card.threshold);
+
+// Recreaciones originales de formatos virales: dibujo propio en canvas,
+// sin copiar la foto/personaje original. Solo la idea del formato.
+function drawRecreation(g, w, h, kind) {
+  const person = (x, y, s, shirt, face) => {
+    g.fillStyle = shirt;
+    g.beginPath(); g.roundRect(x - 34 * s, y + 28 * s, 68 * s, 92 * s, 24 * s); g.fill();
+    g.fillStyle = '#f2c79b';
+    g.beginPath(); g.arc(x, y, 36 * s, 0, Math.PI * 2); g.fill();
+    g.font = Math.round(52 * s) + 'px system-ui, "Segoe UI Emoji", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(face, x, y + 4 * s);
+  };
+  const label = (text, x, y, size, color) => {
+    g.fillStyle = color || '#ffffff';
+    g.font = '800 ' + size + 'px system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, x, y);
+  };
+  g.clearRect(0, 0, w, h);
+  if (kind === 'drake') {
+    g.fillStyle = '#e8b64c'; g.fillRect(0, 0, w, h / 2);
+    g.fillStyle = '#f7d774'; g.fillRect(0, h / 2, w, h / 2);
+    person(w * 0.28, h * 0.22, 1, '#3a6ea5', '🙄');
+    person(w * 0.28, h * 0.72, 1, '#3a6ea5', '😏');
+    label('✋ Lo de siempre', w * 0.68, h * 0.25, 34, '#5a3a00');
+    label('👉 ¡Lo nuevo!', w * 0.68, h * 0.75, 38, '#5a3a00');
+  } else if (kind === 'esto-bien') {
+    g.fillStyle = '#7a2d12'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i += 1) {
+      const x = (i * 67) % w; const y = h - ((i * 41) % 150);
+      g.fillStyle = i % 2 ? '#ff8c42' : '#ffd166';
+      g.beginPath();
+      g.moveTo(x, y); g.quadraticCurveTo(x + 22, y - 90, x + 44, y);
+      g.closePath(); g.fill();
+    }
+    g.fillStyle = '#5a4632'; g.fillRect(w * 0.32, h * 0.68, w * 0.42, 18);
+    person(w * 0.5, h * 0.42, 1.15, '#2e9e63', '🙂');
+    g.font = '54px system-ui, sans-serif'; g.textAlign = 'center';
+    g.fillText('☕', w * 0.66, h * 0.62);
+    label('TODO BIEN', w / 2, 42, 44, '#ffffff');
+  } else if (kind === 'botones') {
+    g.fillStyle = '#dfe9f5'; g.fillRect(0, 0, w, h);
+    [['Dormir', w * 0.28], ['Seguir\nrecogiendo', w * 0.72]].forEach(([text, x]) => {
+      g.fillStyle = '#c0392b';
+      g.beginPath(); g.ellipse(x, h * 0.42, 105, 78, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#e74c3c';
+      g.beginPath(); g.ellipse(x, h * 0.38, 105, 78, 0, 0, Math.PI * 2); g.fill();
+      text.split('\n').forEach((line, i) =>
+        label(line, x, h * 0.38 + (i - (text.split('\n').length - 1) / 2) * 36, 30));
+    });
+    person(w / 2, h * 0.82, 0.95, '#7a4fd0', '😰');
+    label('💦', w * 0.38, h * 0.72, 44);
+    label('💦', w * 0.62, h * 0.72, 44);
+  } else if (kind === 'cartel') {
+    g.fillStyle = '#bfe3ff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#7ee787'; g.fillRect(0, h * 0.78, w, h * 0.22);
+    person(w * 0.3, h * 0.42, 1.1, '#c0392b', '😌');
+    g.fillStyle = '#8a6a42'; g.fillRect(w * 0.12, h * 0.62, w * 0.76, 22);
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.roundRect(w * 0.42, h * 0.3, w * 0.52, h * 0.3, 14); g.fill();
+    g.strokeStyle = '#333'; g.lineWidth = 5; g.stroke();
+    label('CÁMBIAME', w * 0.68, h * 0.4, 40, '#222');
+    label('LA OPINIÓN', w * 0.68, h * 0.52, 40, '#222');
+  } else if (kind === 'cerebro') {
+    const bg = ['#3a3a4a', '#4a3a6e', '#6a2d8f', '#b8860b'];
+    for (let i = 0; i < 4; i += 1) {
+      const y = i * h / 4;
+      g.fillStyle = bg[i]; g.fillRect(0, y, w, h / 4);
+      const s = 0.55 + i * 0.35;
+      g.save();
+      g.shadowColor = '#ffd166'; g.shadowBlur = i * 22;
+      g.font = Math.round(74 * s) + 'px system-ui, "Segoe UI Emoji", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('🧠', w * 0.3, y + h / 8);
+      g.restore();
+      label(['Recoger a mano', 'Usar la red', 'Bots ayudantes', 'Agujero negro viral'][i],
+        w * 0.68, y + h / 8, 30);
+    }
+  } else { // distraido
+    g.fillStyle = '#ffe3ec'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#cdb4db'; g.fillRect(0, h * 0.8, w, h * 0.2);
+    person(w * 0.18, h * 0.45, 1, '#e75480', '😠');
+    person(w * 0.5, h * 0.45, 1.05, '#3a6ea5', '👀');
+    person(w * 0.84, h * 0.45, 1, '#ffb020', '😴');
+    label('Mis planes', w * 0.18, h * 0.88, 28, '#5a2440');
+    label('Yo', w * 0.5, h * 0.88, 30, '#24365a');
+    label('La siesta', w * 0.84, h * 0.88, 28, '#6e4a00');
+  }
+}
+function recreationCanvas(kind, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w || 512; c.height = h || 384;
+  drawRecreation(c.getContext('2d'), c.width, c.height, kind);
+  return c;
+}
+function creditNode(card) {
+  const credit = el('div', 'phrase-credit');
+  if (card.recreation) {
+    credit.textContent = 'Recreación original de Meme lokura (formato viral, arte propio).';
+    return credit;
+  }
+  if (card.media && card.media.creditUrl) {
+    const link = document.createElement('a');
+    link.href = card.media.creditUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = card.media.credit;
+    credit.appendChild(link);
+  } else if (card.media) {
+    credit.textContent = card.media.credit || '';
+  }
+  return credit;
+}
+function cardMediaNode(card, autoplay) {
+  if (card.recreation) {
+    const c = recreationCanvas(card.recreation, 512, 384);
+    c.className = 'meme-card-media';
+    c.setAttribute('role', 'img');
+    c.setAttribute('aria-label', card.description);
+    return c;
+  }
+  let node;
+  if (card.media.type === 'video') {
+    node = document.createElement('video');
+    node.controls = true;
+    node.playsInline = true;
+    node.muted = true;
+    node.loop = true;
+    node.preload = autoplay ? 'auto' : 'metadata';
+    if (autoplay) node.autoplay = true;
+  } else {
+    node = document.createElement('img');
+    node.alt = card.media.alt || card.name;
+    node.loading = 'lazy';
+  }
+  node.src = card.media.src;
+  node.className = 'meme-card-media';
+  return node;
+}
+
+// Popup de tarjeta desbloqueada / vídeo de meme dorado. Sale del
+// pointer lock para poder cerrarlo; el juego se pausa en movimiento.
+function showMemePopup(card, heading) {
+  memePopupQueue.push({ card, heading });
+  if (!memePopupOpen) nextMemePopup();
+}
+function nextMemePopup() {
+  const item = memePopupQueue.shift();
+  if (!item) { closeMemePopup(); return; }
+  memePopupOpen = true;
+  exitPointerLock();
+  els.memePopupTitle.textContent = item.heading || '🃏 ¡Nueva tarjeta de meme!';
+  els.memePopupName.textContent = item.card.name;
+  els.memePopupDesc.textContent = item.card.description;
+  els.memePopupMedia.innerHTML = '';
+  els.memePopupMedia.appendChild(cardMediaNode(item.card, true));
+  els.memePopupCredit.innerHTML = '';
+  els.memePopupCredit.appendChild(creditNode(item.card));
+  els.memePopup.hidden = false;
+  updateLookHint();
+}
+function closeMemePopup() {
+  memePopupOpen = false;
+  els.memePopup.hidden = true;
+  els.memePopupMedia.innerHTML = '';
+  updateLookHint();
+  if (memePopupQueue.length) nextMemePopup();
+}
+function maybeGoldenVideoPopup() {
+  const now = Date.now();
+  if (now - lastGoldenPopupAt < 60000 || memePopupOpen || panelOpen) return;
+  const videos = unlockedCards().filter((c) => c.media && c.media.type === 'video');
+  if (!videos.length) return;
+  lastGoldenPopupAt = now;
+  showMemePopup(videos[Math.floor(Math.random() * videos.length)],
+    '🌟 ¡Meme dorado! Vídeo de celebración');
+}
+
 function announceUnlocks(unlocks) {
   unlocks.achievements.forEach((a) => toast('🏆 Logro: ' + a.name));
   unlocks.phrases.forEach((p) => toast('💬 Frase coleccionada: ' + p.text));
+  (unlocks.cards || []).forEach((card) => {
+    toast('🃏 ¡Tarjeta de meme desbloqueada: ' + card.name + '!');
+    showMemePopup(card);
+  });
+  if ((unlocks.cards || []).length) refreshMemeScreens();
 }
 function checkUnlocks() { announceUnlocks(Logic.checkUnlocks(state)); }
 
@@ -415,6 +622,7 @@ function updatePlayerCollect(dt) {
         if (result.type === 'golden') {
           floater(player.x, player.y - 46, '🌟 +' + fmt(result.value), '#ffd166');
           burst(player.x, player.y, '#ffd166', 22);
+          setTimeout(maybeGoldenVideoPopup, 900);
         } else if (result.type === 'explosive') {
           floater(player.x, player.y - 46, '🧨 ¡Cadena!', '#ff9d76');
           chainExplode(f.meme.x, f.meme.y);
@@ -430,7 +638,7 @@ function updatePlayerCollect(dt) {
 }
 
 function updatePlayer(dt) {
-  const input = (panelOpen || !els.tutorial.hidden) ? { x: 0, y: 0 } : inputVector();
+  const input = (panelOpen || memePopupOpen || !els.tutorial.hidden) ? { x: 0, y: 0 } : inputVector();
   const speed = Logic.playerSpeed(state);
   player.vx = input.x * speed;
   player.vy = input.y * speed;
@@ -1007,6 +1215,163 @@ function buildHub() {
 }
 let hubGroup = null;
 
+
+// ---------- Pantallas de memes reales en el mundo 3D (v0.4.0) ----------
+// Vallas en cada zona + pantalla en La Redacción que rotan las
+// tarjetas desbloqueadas (placeholder 🔒 si aún no hay ninguna), y
+// una pantalla de vídeo en el hub con los vídeos desbloqueados.
+let memeBillboards = [];
+let hubVideoScreen = null;
+let memeScreenTimer = 0;
+let memeScreenIndex = 0;
+const memeImageCache = new Map();
+function memeImage(src) {
+  if (!memeImageCache.has(src)) {
+    const img = new Image();
+    img.onload = () => memeBillboards.forEach(drawBillboard);
+    img.src = src;
+    memeImageCache.set(src, img);
+  }
+  return memeImageCache.get(src);
+}
+function drawBillboard(bb) {
+  const g = bb.canvas.getContext('2d');
+  const w = bb.canvas.width; const h = bb.canvas.height;
+  const cards = unlockedCards().filter((c) => c.recreation ||
+    (c.media && c.media.type === 'image'));
+  g.fillStyle = '#1b1035'; g.fillRect(0, 0, w, h);
+  if (!cards.length) {
+    g.font = '110px system-ui, "Segoe UI Emoji", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🔒', w / 2, h * 0.38);
+    g.fillStyle = '#cdbffb';
+    g.font = '800 40px system-ui, sans-serif';
+    g.fillText('Memes reales', w / 2, h * 0.68);
+    g.font = '600 30px system-ui, sans-serif';
+    g.fillText('Desbloquea tarjetas jugando', w / 2, h * 0.8);
+  } else {
+    const card = cards[(memeScreenIndex + bb.offset) % cards.length];
+    if (card.recreation) {
+      drawRecreation(g, w, h - 64, card.recreation);
+    } else {
+      const img = memeImage(card.media.src);
+      if (img.complete && img.naturalWidth) {
+        const scale = Math.max(w / img.naturalWidth, (h - 64) / img.naturalHeight);
+        const dw = img.naturalWidth * scale; const dh = img.naturalHeight * scale;
+        g.drawImage(img, (w - dw) / 2, ((h - 64) - dh) / 2, dw, dh);
+      } else {
+        g.font = '90px system-ui, sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText('🖼️', w / 2, (h - 64) / 2);
+      }
+    }
+    g.fillStyle = 'rgba(27,16,53,.94)'; g.fillRect(0, h - 64, w, 64);
+    g.fillStyle = '#ffd166';
+    g.font = '800 34px system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🃏 ' + card.name, w / 2, h - 32);
+  }
+  bb.texture.needsUpdate = true;
+}
+function buildBillboard(x, y, faceX, faceY, offset, big) {
+  const group = new THREE.Group();
+  const width = big ? 7.2 : 5.6;
+  const height = width * 0.75;
+  group.add(cyl(0.12, 0.12, 2.6, 0x3c3c50, -width / 2 + 0.5, 1.3, -0.15));
+  group.add(cyl(0.12, 0.12, 2.6, 0x3c3c50, width / 2 - 0.5, 1.3, -0.15));
+  group.add(box(width + 0.35, height + 0.35, 0.22, 0x241448, 0, 2.4 + height / 2, -0.08));
+  const canvasEl = document.createElement('canvas');
+  canvasEl.width = 512; canvasEl.height = 384;
+  const texture = new THREE.CanvasTexture(canvasEl);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+    new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+  screen.position.set(0, 2.4 + height / 2, 0.05);
+  group.add(screen);
+  group.position.copy(to3(x, y, 0));
+  group.lookAt(faceX * S, 0, faceY * S);
+  scene.add(group);
+  const bb = { canvas: canvasEl, texture, offset };
+  memeBillboards.push(bb);
+  drawBillboard(bb);
+  return bb;
+}
+function buildHubVideoScreen() {
+  const group = new THREE.Group();
+  const width = 6.4; const height = 4.8;
+  group.add(cyl(0.12, 0.12, 2.6, 0x3c3c50, -width / 2 + 0.5, 1.3, -0.15));
+  group.add(cyl(0.12, 0.12, 2.6, 0x3c3c50, width / 2 - 0.5, 1.3, -0.15));
+  group.add(box(width + 0.35, height + 0.35, 0.22, 0x241448, 0, 2.4 + height / 2, -0.08));
+  const placeholder = canvasTexture(512, 384, (g, w, h) => {
+    g.fillStyle = '#1b1035'; g.fillRect(0, 0, w, h);
+    g.font = '110px system-ui, "Segoe UI Emoji", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🎬', w / 2, h * 0.38);
+    g.fillStyle = '#cdbffb';
+    g.font = '800 40px system-ui, sans-serif';
+    g.fillText('Cine de memes', w / 2, h * 0.68);
+    g.font = '600 30px system-ui, sans-serif';
+    g.fillText('Desbloquea un vídeo para verlo aquí', w / 2, h * 0.8);
+  });
+  const video = document.createElement('video');
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = 'metadata';
+  const videoTexture = new THREE.VideoTexture(video);
+  videoTexture.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+    new THREE.MeshBasicMaterial({ map: placeholder, toneMapped: false }));
+  screen.position.set(0, 2.4 + height / 2, 0.05);
+  group.add(screen);
+  group.position.copy(to3(-185, 185, 0));
+  group.lookAt(0, 0, 620 * S);
+  scene.add(group);
+  hubVideoScreen = { video, videoTexture, placeholder, screen, currentSrc: null };
+  refreshHubVideo();
+}
+function refreshHubVideo() {
+  if (!hubVideoScreen) return;
+  const videos = unlockedCards().filter((c) => c.media && c.media.type === 'video');
+  if (!videos.length) {
+    hubVideoScreen.screen.material.map = hubVideoScreen.placeholder;
+    hubVideoScreen.screen.material.needsUpdate = true;
+    hubVideoScreen.video.pause();
+    hubVideoScreen.currentSrc = null;
+    return;
+  }
+  const card = videos[memeScreenIndex % videos.length];
+  if (hubVideoScreen.currentSrc !== card.media.src) {
+    hubVideoScreen.currentSrc = card.media.src;
+    hubVideoScreen.video.src = card.media.src;
+  }
+  hubVideoScreen.screen.material.map = hubVideoScreen.videoTexture;
+  hubVideoScreen.screen.material.needsUpdate = true;
+  const promise = hubVideoScreen.video.play();
+  if (promise && promise.catch) promise.catch(() => { /* autoplay bloqueado: se verá al interactuar */ });
+}
+function buildMemeScreens() {
+  buildBillboard(185, 185, 0, 620, 0, true); // La Redacción
+  DATA.ZONES.forEach((zone, i) => {
+    const x = zone.x + (zone.x < 0 ? zone.w - 270 : 270);
+    const y = zone.y + (zone.y < 0 ? zone.h - 270 : 270);
+    buildBillboard(x, y, 0, 0, i + 1, false);
+  });
+  buildHubVideoScreen();
+}
+function refreshMemeScreens() {
+  memeBillboards.forEach(drawBillboard);
+  refreshHubVideo();
+}
+function updateMemeScreens(dt) {
+  memeScreenTimer += dt;
+  if (memeScreenTimer < 6) return;
+  memeScreenTimer = 0;
+  memeScreenIndex += 1;
+  refreshMemeScreens();
+}
+
 // Memes: un InstancedMesh por cara (10) + dorados + explosivos.
 function buildMemeMeshes() {
   const geo = new THREE.SphereGeometry(0.46, 16, 12);
@@ -1399,6 +1764,7 @@ function init3d() {
   buildSkyAndLights();
   buildTerrain();
   hubGroup = buildHub();
+  buildMemeScreens();
   buildMemeMeshes();
   buildFlyingPool();
   buildParticles();
@@ -1603,6 +1969,7 @@ function render3d(now, dt) {
       f.node.style.opacity = String(1 - age);
     }
   });
+  updateMemeScreens(dt);
   drawMinimap();
   updateHubArrow();
   renderer.render(scene, camera3d);
@@ -1945,6 +2312,30 @@ function renderCollection() {
   });
   body.appendChild(achievementList);
 
+  body.appendChild(el('h3', null, '🃏 Tarjetas de memes reales (' +
+    (state.memeCards || []).length + '/' + (DATA.MEME_CARDS || []).length + ')'));
+  body.appendChild(el('p', 'hint',
+    'Memes virales con licencia libre y recreaciones originales de ' +
+    'formatos famosos. Las desbloqueadas aparecen en las pantallas ' +
+    'de La Redacción y de cada zona.'));
+  const cardGrid = el('div', 'meme-grid');
+  (DATA.MEME_CARDS || []).forEach((card) => {
+    const got = (state.memeCards || []).includes(card.id);
+    const item = el('article', 'meme-card' + (got ? '' : ' locked'));
+    if (got) {
+      item.appendChild(cardMediaNode(card, false));
+    } else {
+      const placeholder = el('div', 'meme-card-placeholder', '🔒');
+      item.appendChild(placeholder);
+    }
+    item.appendChild(el('div', 'badge-name', got ? card.name : 'Tarjeta por desbloquear'));
+    item.appendChild(el('div', 'badge-desc',
+      got ? card.description : '🔓 ' + cardHint(card) + '.'));
+    if (got) item.appendChild(creditNode(card));
+    cardGrid.appendChild(item);
+  });
+  body.appendChild(cardGrid);
+
   body.appendChild(el('h3', null, '💬 Frases coleccionables (' +
     state.phrases.length + '/' + DATA.PHRASES.length + ')'));
   const phraseList = el('ul', 'phrase-list');
@@ -1990,6 +2381,21 @@ function renderCollection() {
   });
   body.appendChild(phraseList);
 
+  body.appendChild(el('h3', null, '📜 Créditos de memes'));
+  body.appendChild(el('p', 'hint',
+    'Imágenes y vídeos de Wikimedia Commons con licencia libre ' +
+    '(dominio público, CC0, CC BY o CC BY-SA). Las tarjetas marcadas ' +
+    'como recreación son arte original de Meme lokura inspirado en ' +
+    'formatos virales, sin copiar la obra original.'));
+  const creditList = el('ul', 'credit-list');
+  (DATA.MEME_CARDS || []).forEach((card) => {
+    const li = el('li', 'credit-item');
+    li.appendChild(el('strong', null, card.name + ': '));
+    li.appendChild(creditNode(card));
+    creditList.appendChild(li);
+  });
+  body.appendChild(creditList);
+
   body.appendChild(el('h3', null, '📊 Estadísticas'));
   const dl = el('dl', 'stats-list');
   const rows = [
@@ -2002,6 +2408,7 @@ function renderCollection() {
     ['Bots trabajando', fmt(Logic.botsTotal(state))],
     ['Memes dorados', fmt(state.stats.goldenMemes)],
     ['Memes explosivos', fmt(state.stats.explosiveMemes)],
+    ['Tarjetas de memes', (state.memeCards || []).length + '/' + (DATA.MEME_CARDS || []).length],
     ['Estrellas virales', fmt(state.stars) + ' ★'],
     ['Temporadas', fmt(state.seasons)],
     ['Tiempo jugado', Logic.formatDuration(state.stats.playSeconds)],
@@ -2168,6 +2575,18 @@ function renderSettings() {
   gfxActions.appendChild(sensLabel);
   body.appendChild(gfxActions);
 
+  body.appendChild(el('h3', null, '📜 Créditos de memes'));
+  body.appendChild(el('p', 'hint',
+    'Las tarjetas usan imágenes y vídeos con licencia libre de ' +
+    'Wikimedia Commons (atribución en cada tarjeta) y recreaciones ' +
+    'originales de formatos virales. Lista completa en Colección.'));
+  const creditsActions = el('div', 'actions');
+  const creditsBtn = el('button', 'btn', 'Ver tarjetas y créditos');
+  creditsBtn.type = 'button';
+  creditsBtn.addEventListener('click', () => openPanel('collection'));
+  creditsActions.appendChild(creditsBtn);
+  body.appendChild(creditsActions);
+
   body.appendChild(el('h3', null, '🎮 Ayuda'));
   const helpActions = el('div', 'actions');
   const helpBtn = el('button', 'btn', 'Ver cómo se juega');
@@ -2179,7 +2598,7 @@ function renderSettings() {
   helpActions.appendChild(helpBtn);
   body.appendChild(helpActions);
   const privacy = el('p', 'hint');
-  privacy.innerHTML = 'Meme lokura v0.3.0 · <a href="privacy.html">Política de privacidad</a>';
+  privacy.innerHTML = 'Meme lokura v0.4.0 · <a href="privacy.html">Política de privacidad</a>';
   body.appendChild(privacy);
 
   body.appendChild(el('h3', null, '⚠️ Zona peligrosa'));
@@ -2233,6 +2652,7 @@ $('btn-zones').addEventListener('click', () => togglePanel('zones'));
 $('btn-collection').addEventListener('click', () => togglePanel('collection'));
 $('btn-settings').addEventListener('click', () => togglePanel('settings'));
 $('panel-close').addEventListener('click', closePanel);
+els.memePopupClose.addEventListener('click', closeMemePopup);
 
 // ---------- Guardado y sincronización ----------
 function save() {
@@ -2270,6 +2690,7 @@ function afterStateReplaced() {
     bot.cargoValue = 0;
   });
   checkUnlocks();
+  refreshMemeScreens();
   updateHud();
 }
 async function syncNow(manual) {

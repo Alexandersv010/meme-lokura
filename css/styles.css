@@ -1,4 +1,4 @@
-/* Meme lokura v0.3.0 — mundo 3D en primera persona + HUD/paneles */
+/* Meme lokura v0.4.0 — mundo 3D en primera persona + HUD/paneles */
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%; overflow: hidden;
@@ -216,3 +216,39 @@ textarea#save-code {
   .minimap { width: 104px; height: 80px; bottom: calc(5rem + env(safe-area-inset-bottom)); }
   .look-hint { display: none; }
 }
+
+/* --- Tarjetas de memes reales (v0.4.0) --- */
+.meme-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: .6rem; margin: .5rem 0;
+}
+.meme-card {
+  background: #2e1c5c; border: 1px solid rgba(255,255,255,.14);
+  border-radius: 14px; padding: .55rem; display: flex; flex-direction: column; gap: .35rem;
+}
+.meme-card.locked { opacity: .55; }
+.meme-card-media {
+  width: 100%; aspect-ratio: 4 / 3; object-fit: cover;
+  border-radius: 10px; background: #180d38; display: block;
+}
+.meme-card-placeholder {
+  aspect-ratio: 4 / 3; display: grid; place-items: center; font-size: 2.6rem;
+  border-radius: 10px; background: #241448;
+}
+.credit-list { list-style: none; margin: .4rem 0; padding: 0; display: grid; gap: .3rem; }
+.credit-item { font-size: .82rem; color: #c9bdf2; }
+.credit-item .phrase-credit { display: inline; margin: 0; }
+.meme-popup {
+  position: fixed; inset: 0; z-index: 35; display: grid; place-items: center;
+  background: rgba(10,5,28,.66); padding: 1rem;
+}
+.meme-popup[hidden] { display: none; }
+.meme-popup-card {
+  background: #221445; border: 2px solid #ffb020; border-radius: 22px;
+  padding: 1rem 1.2rem; width: min(460px, 94vw); max-height: 90dvh; overflow-y: auto;
+  box-shadow: 0 18px 60px rgba(0,0,0,.65); text-align: center;
+}
+.meme-popup-card h2 { margin: .2rem 0 .7rem; font-size: 1.2rem; }
+.meme-popup-card h3 { margin: .7rem 0 .2rem; }
+.meme-popup-media .meme-card-media { max-height: 46dvh; }
+.meme-popup-card .btn { width: 100%; padding: .8rem; margin-top: .8rem; font-size: 1.02rem; }

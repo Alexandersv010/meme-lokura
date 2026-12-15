@@ -14,7 +14,7 @@ const dist = join(root, 'dist');
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-for (const entry of ['index.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'icons']) {
+for (const entry of ['index.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'icons', 'assets']) {
   cpSync(join(root, entry), join(dist, entry), { recursive: true });
 }
 // El ejemplo de configuración no debe viajar en la app.

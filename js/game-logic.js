@@ -60,6 +60,7 @@
       backpack: { count: 0, value: 0 },
       player: { x: 0, y: 90 },
       phrases: ['inicio'],
+      memeCards: [], // tarjetas de memes reales desbloqueadas (v0.4.0)
       achievements: [],
       tutorialSeen: false,
       stats: {
@@ -178,6 +179,7 @@
       : [];
     state.achievements = validIds(raw.achievements, DATA.ACHIEVEMENTS);
     state.phrases = Array.from(new Set(['inicio'].concat(validIds(raw.phrases, DATA.PHRASES))));
+    state.memeCards = Array.from(new Set(validIds(raw.memeCards, DATA.MEME_CARDS || [])));
 
     const sync = raw.sync && typeof raw.sync === 'object' ? raw.sync : {};
     state.sync.revision = Math.floor(finiteNonNegative(sync.revision));
@@ -507,7 +509,15 @@
         newPhrases.push(p);
       }
     });
-    return { achievements: newAchievements, phrases: newPhrases };
+    if (!Array.isArray(state.memeCards)) state.memeCards = [];
+    const newCards = [];
+    (DATA.MEME_CARDS || []).forEach((c) => {
+      if (state.memeCards.indexOf(c.id) === -1 && metricValue(state, c.metric) >= c.threshold) {
+        state.memeCards.push(c.id);
+        newCards.push(c);
+      }
+    });
+    return { achievements: newAchievements, phrases: newPhrases, cards: newCards };
   }
 
   // ---------- Formato ----------

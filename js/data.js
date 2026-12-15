@@ -1,5 +1,5 @@
 /*
- * Meme lokura — datos del juego (v0.3.0).
+ * Meme lokura — datos del juego (v0.4.0).
  *
  * Incremental «simulador de tarea física»: un mundo cenital con un hub
  * central («La Redacción») y campos llenos de memes que hay que recoger
@@ -135,11 +135,70 @@
     { id: 'temporada', text: 'Nueva temporada, mismo protagonista, peores decisiones.', metric: 'seasons', threshold: 1 }
   ];
 
+  // Tarjetas de memes reales (v0.4.0): imágenes y vídeos virales con
+  // licencia libre (Wikimedia Commons, atribución en cada tarjeta) y
+  // recreaciones originales de formatos famosos (dibujadas por canvas
+  // en app.js, sin copiar la obra original). Se desbloquean por hitos
+  // como las frases; el guardado solo guarda los ids (state.memeCards).
+  // media.src es relativo a la raíz del juego (assets/memes/...).
+  const MEME_CARDS = [
+    { id: 'gata-portatil', name: 'Gata ante el portátil', description: 'Mirada fija. El portátil sabe lo que hizo.', metric: 'collected', threshold: 10,
+      media: { type: 'image', src: 'assets/memes/gata-portatil.jpg', alt: 'Gata mirando fijamente un portátil', credit: 'Dreysacz, dominio público, vía Wikimedia Commons', creditUrl: 'https://commons.wikimedia.org/wiki/File:Dreysaczens_Antivir.jpg' } },
+    { id: 'recre-drake', name: 'No / Sí (recreación)', description: 'Formato de dos paneles recreado con personaje propio.', metric: 'collected', threshold: 30, recreation: 'drake' },
+    { id: 'lolcat-wiki', name: 'Lolcat clásico', description: 'IM IN UR WIKI RVRTING UR EDITS. Historia de internet.', metric: 'collected', threshold: 50,
+      media: { type: 'image', src: 'assets/memes/lolcat-wiki.jpg', alt: 'Lolcat clásico: IM IN UR WIKI RVRTING UR EDITS', credit: 'jerry7171/Jerry Fisher y pfctdayelise, CC BY-SA 2.0, vía Wikimedia Commons', creditUrl: 'https://beta.wikiversity.org/wiki/File:IM_IN_UR_WIKI_RVRTING_UR_EDITS_lolcat.jpg' } },
+    { id: 'gatito-bostezo', name: 'Gatito bostezando (vídeo)', description: 'Siete segundos de pura pereza viral.', metric: 'collected', threshold: 75,
+      media: { type: 'video', src: 'assets/memes/gatito-bostezo.webm', alt: 'Gatito bostezando', credit: 'Andrew Krizhanovsky, dominio público, vía Wikimedia Commons (sin audio)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Yawning_kitten.ogv' } },
+    { id: 'fail-montparnasse', name: 'FAIL histórico 1895', description: 'El descarrilamiento de Montparnasse: el primer gran FAIL.', metric: 'collected', threshold: 100,
+      media: { type: 'image', src: 'assets/memes/fail-montparnasse.jpg', alt: 'Locomotora colgando de la estación de Montparnasse, 1895', credit: 'Levy & fils, dominio público, vía Wikimedia Commons', creditUrl: 'https://commons.wikimedia.org/wiki/File:Train_wreck_at_Montparnasse_1895.jpg' } },
+    { id: 'bodega-cat', name: 'Gato de bodega', description: 'El empleado del mes de Nueva York, siempre.', metric: 'published', threshold: 100,
+      media: { type: 'image', src: 'assets/memes/bodega-cat.jpg', alt: 'Gato de bodega en Nueva York', credit: 'Billie G. Ward, CC BY 4.0, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Bodega_Cat,_NYC_(28993276713).jpg' } },
+    { id: 'recre-esto-bien', name: 'Todo bien (recreación)', description: 'Café en mano mientras todo arde. Arte original.', metric: 'explosiveMemes', threshold: 1, recreation: 'esto-bien' },
+    { id: 'kabosu-doge', name: 'Kabosu, la perra de Doge', description: 'Foto de 2023 de Kabosu (no la foto original del meme). Such wow.', metric: 'goldenMemes', threshold: 1,
+      media: { type: 'image', src: 'assets/memes/kabosu-doge.jpg', alt: 'Kabosu, la perra del meme Doge, en 2023', credit: 'Asanagi, CC0 1.0, vía Wikimedia Commons (imagen recortada y redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Kabosu_and_Atsuko_Sato_2023-11-02_(1).jpg' } },
+    { id: 'gato-ordenador', name: 'Gato usando un ordenador', description: 'Trabajando en remoto desde 2009.', metric: 'collected', threshold: 250,
+      media: { type: 'image', src: 'assets/memes/gato-ordenador.jpg', alt: 'Gato usando un ordenador', credit: 'Jeanne boleyn, dominio público, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Cat_using_computer.jpg' } },
+    { id: 'gata-bastoncillo', name: 'Gata y bastoncillo (vídeo)', description: 'Duelo épico: gata contra bastoncillo de algodón.', metric: 'published', threshold: 250,
+      media: { type: 'video', src: 'assets/memes/gata-bastoncillo.webm', alt: 'Gata jugando con un bastoncillo de algodón', credit: 'Tet, CC0 1.0, vía Wikimedia Commons (sin audio)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Moomin1.webm' } },
+    { id: 'recre-botones', name: 'Dos botones (recreación)', description: 'El dilema eterno, dibujado de cero.', metric: 'collected', threshold: 400, recreation: 'botones' },
+    { id: 'citation-needed', name: 'CITATION NEEDED!', description: 'El cartel que todo foro necesita.', metric: 'collected', threshold: 500,
+      media: { type: 'image', src: 'assets/memes/citation-needed.jpg', alt: 'Cartel que dice CITATION NEEDED!', credit: 'DarTar, CC0 1.0, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Citation_needed_-_March_for_Science_(cropped).jpg' } },
+    { id: 'retrato-gato', name: 'Retrato de gato', description: 'Material de caption de primera calidad.', metric: 'published', threshold: 500,
+      media: { type: 'image', src: 'assets/memes/retrato-gato.jpg', alt: 'Retrato de gato mirando a cámara', credit: 'Roy Tanck, CC0 1.0, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Cat_portrait_(17236370444).jpg' } },
+    { id: 'directed-by', name: 'Directed by Robert B. Weide', description: 'Créditos finales para tus peores decisiones.', metric: 'zonesCleared', threshold: 1,
+      media: { type: 'image', src: 'assets/memes/directed-by.jpg', alt: 'Tarjeta de créditos: Directed by Robert B. Weide', credit: 'Dominio público (texto), vía Wikimedia Commons', creditUrl: 'https://commons.wikimedia.org/wiki/File:Directed_by_Robert_B._Weide.jpg' } },
+    { id: 'recre-cartel', name: 'Cámbiame la opinión (recreación)', description: 'Mesa, cartel y convicción absoluta. Arte original.', metric: 'zonesCleared', threshold: 1, recreation: 'cartel' },
+    { id: 'mona-lisa', name: 'Mona Lisa', description: 'La base de mil memes de arte desde 1503.', metric: 'totalLifetime', threshold: 5000,
+      media: { type: 'image', src: 'assets/memes/mona-lisa.jpg', alt: 'La Mona Lisa de Leonardo da Vinci', credit: 'Leonardo da Vinci, dominio público, vía Wikimedia Commons', creditUrl: 'https://commons.wikimedia.org/wiki/File:Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF.jpg' } },
+    { id: 'gatito-tokio', name: 'Gatito en Tokio (vídeo)', description: 'Turismo gatuno en alta definición emocional.', metric: 'collected', threshold: 800,
+      media: { type: 'video', src: 'assets/memes/gatito-tokio.webm', alt: 'Gatito jugando en Tokio', credit: 'Nesnad, CC BY 4.0, vía Wikimedia Commons', creditUrl: 'https://commons.wikimedia.org/wiki/File:Kitten_playing_-_Tokyo_-_Jan_7_2020.webm' } },
+    { id: 'astronauta-luna', name: 'Astronauta en la Luna', description: 'Base libre para tu propio «siempre lo ha sido».', metric: 'collected', threshold: 1000,
+      media: { type: 'image', src: 'assets/memes/astronauta-luna.jpg', alt: 'Buzz Aldrin caminando sobre la Luna', credit: 'Neil A. Armstrong/NASA, dominio público en EE. UU., vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Aldrin_Apollo_11.jpg' } },
+    { id: 'recre-cerebro', name: 'Cerebro expandido (recreación)', description: 'Cuatro niveles de genialidad, arte original.', metric: 'totalLifetime', threshold: 10000, recreation: 'cerebro' },
+    { id: 'gato-wikipedia-ia', name: 'Gato editando Wikipedia', description: 'El editor más dedicado de la enciclopedia libre.', metric: 'botsTotal', threshold: 1,
+      media: { type: 'image', src: 'assets/memes/gato-wikipedia-ia.jpg', alt: 'Gato en un escritorio editando Wikipedia', credit: 'CC0 1.0, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:A_cat_sitting_at_a_desk_actively_contributing_to_Wikip%C3%A9dia,_by_ChatGPT_4.0_%26_Dall-E_3.0_(2024).png' } },
+    { id: 'perro-girando', name: 'Perro girando (vídeo)', description: 'Rotación perruna de competición.', metric: 'botsTotal', threshold: 3,
+      media: { type: 'video', src: 'assets/memes/perro-girando.webm', alt: 'Perro girando sobre sí mismo', credit: 'guuseeg32, CC BY 3.0, vía Wikimedia Commons (sin audio)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Dog_-_Spinning_1.webm' } },
+    { id: 'perro-pogo', name: 'Pogo, perro de caption', description: 'Esa cara pide un texto encima.', metric: 'collected', threshold: 1500,
+      media: { type: 'image', src: 'assets/memes/perro-pogo.jpg', alt: 'Perro mestizo mirando a cámara', credit: 'Anita Jankowska, CC0 1.0, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Pies_%22Pogo%22.jpg' } },
+    { id: 'moona-lisa', name: 'Moona Lisa', description: 'La Mona Lisa hecha con imágenes de la Luna.', metric: 'zonesCleared', threshold: 2,
+      media: { type: 'image', src: 'assets/memes/moona-lisa.jpg', alt: 'Moona Lisa, mosaico de imágenes lunares', credit: 'Ruotailfoglio, CC0 1.0, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Moona_lisa_opart.jpg' } },
+    { id: 'recre-distraido', name: 'El distraído (recreación)', description: 'Tres personajes originales y una mirada traicionera.', metric: 'published', threshold: 1000, recreation: 'distraido' },
+    { id: 'keyboard-cat-creator', name: 'Creador de Keyboard Cat', description: 'Charlie Schmidt, el humano tras el gato pianista.', metric: 'totalLifetime', threshold: 20000,
+      media: { type: 'image', src: 'assets/memes/keyboard-cat-creator.jpg', alt: 'Charlie Schmidt, creador de Keyboard Cat', credit: 'Matt DiGirolamo, CC BY 2.0, vía Wikimedia Commons (imagen redimensionada)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Charlie_Schmidt_(Keyboard_Cat).jpg' } },
+    { id: 'wikipe-tan', name: 'Wikipe-tan', description: 'La mascota meme de Wikipedia.', metric: 'zonesCleared', threshold: 3,
+      media: { type: 'image', src: 'assets/memes/wikipe-tan.png', alt: 'Wikipe-tan, mascota de Wikipedia', credit: 'Kasuga y Editor at Large, CC BY-SA 3.0, vía Wikimedia Commons (rasterizada desde SVG)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Wikipe-tan_full_length.svg' } },
+    { id: 'big-buck-bunny-cangrejo', name: 'Cangrejo de Big Buck Bunny (vídeo)', description: 'Cultura abierta en estado puro.', metric: 'totalLifetime', threshold: 50000,
+      media: { type: 'video', src: 'assets/memes/big-buck-bunny-cangrejo.webm', alt: 'Clip del cangrejo de Big Buck Bunny', credit: '(c) copyright Blender Foundation | www.bigbuckbunny.org, CC BY 3.0 (sin audio)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Big_buck_bunny_crab.ogv' } },
+    { id: 'gato-rueda', name: 'Gato en rueda (vídeo)', description: 'Cardio gatuno nivel temporada completa.', metric: 'seasons', threshold: 1,
+      media: { type: 'video', src: 'assets/memes/gato-rueda.webm', alt: 'Gato corriendo en una rueda de ejercicio', credit: 'Oldperson, CC0 1.0, vía Wikimedia Commons (clip recortado, sin audio)', creditUrl: 'https://commons.wikimedia.org/wiki/File:Ocicat_on_Cat_Wheel.webm' } }
+  ];
+
   // Caras de los memes del campo (sprites dibujados en canvas).
   const MEME_FACES = ['😂', '🤣', '😆', '🤪', '😹', '🙃', '😜', '🥴', '😏', '🤯'];
 
   return {
     HUB, WORLD, ZONES, TOOLS, UPGRADES, BOTS, MAX_BOTS, BASE, SPECIALS,
-    ACHIEVEMENTS, PHRASES, MEME_FACES
+    ACHIEVEMENTS, PHRASES, MEME_CARDS, MEME_FACES
   };
 });

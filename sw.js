@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'meme-lokura-v3';
+const CACHE_VERSION = 'meme-lokura-v4';
 const APP_SHELL = [
   '.',
   'index.html',
@@ -19,7 +19,25 @@ const APP_SHELL = [
   'js/vendor/three.module.js',
   'js/vendor/three.core.min.js',
   'manifest.webmanifest',
-  'icons/icon.svg'
+  'icons/icon.svg',
+  // Imágenes de tarjetas de memes (ligeras): precacheadas.
+  // Los vídeos (assets/memes/*.webm) se cachean bajo demanda al verse.
+  'assets/memes/kabosu-doge.jpg',
+  'assets/memes/lolcat-wiki.jpg',
+  'assets/memes/directed-by.jpg',
+  'assets/memes/bodega-cat.jpg',
+  'assets/memes/keyboard-cat-creator.jpg',
+  'assets/memes/fail-montparnasse.jpg',
+  'assets/memes/mona-lisa.jpg',
+  'assets/memes/moona-lisa.jpg',
+  'assets/memes/astronauta-luna.jpg',
+  'assets/memes/gata-portatil.jpg',
+  'assets/memes/gato-ordenador.jpg',
+  'assets/memes/gato-wikipedia-ia.jpg',
+  'assets/memes/retrato-gato.jpg',
+  'assets/memes/citation-needed.jpg',
+  'assets/memes/perro-pogo.jpg',
+  'assets/memes/wikipe-tan.png'
 ];
 
 self.addEventListener('install', (event) => {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#1b1035">
-  <meta name="description" content="Meme lokura 3D en primera persona: incremental físico de memes y frases virales. Recoge memes por los campos de internet, publícalos en La Redacción y limpia cada zona.">
+  <meta name="description" content="Meme lokura 3D en primera persona: incremental físico con memes virales reales coleccionables. Recoge memes por los campos de internet, publícalos en La Redacción y limpia cada zona.">
   <title>Meme lokura — recoge, publica, limpia internet</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -78,8 +78,21 @@
         <li>🛒 En La Redacción compras herramientas, mejoras y bots ayudantes.</li>
         <li>🧹 Limpia un campo al 100 % para ganar una <strong>🔑 llave viral</strong> y abrir otra zona.</li>
         <li>🌟 Los memes dorados valen ×50. 🧨 Los explosivos recogen en cadena.</li>
+        <li>🃏 Jugando desbloqueas <strong>tarjetas de memes reales</strong> (imágenes y vídeos con licencia libre) que aparecen en las pantallas de La Redacción y las zonas. Míralas en 🏆 Colección.</li>
       </ul>
       <button type="button" id="tutorial-start" class="btn btn-primary">¡A recoger memes!</button>
+    </div>
+  </section>
+
+  <!-- Popup de tarjeta de meme desbloqueada / vídeo dorado -->
+  <section id="meme-popup" class="meme-popup" hidden aria-label="Tarjeta de meme">
+    <div class="meme-popup-card">
+      <h2 id="meme-popup-title">🃏 ¡Nueva tarjeta de meme!</h2>
+      <div id="meme-popup-media" class="meme-popup-media"></div>
+      <h3 id="meme-popup-name"></h3>
+      <p id="meme-popup-desc" class="hint"></p>
+      <div id="meme-popup-credit"></div>
+      <button type="button" id="meme-popup-close" class="btn btn-primary">¡A seguir recogiendo!</button>
     </div>
   </section>
 

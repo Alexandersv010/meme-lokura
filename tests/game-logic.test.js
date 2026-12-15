@@ -17,7 +17,7 @@ function test(name, fn) {
   console.log('  ✓ ' + name);
 }
 
-console.log('Meme lokura v0.2.0 — pruebas de lógica');
+console.log('Meme lokura v0.4.0 — pruebas de lógica');
 
 test('hay 4 zonas con cientos de memes y solo la primera abierta', () => {
   assert.strictEqual(DATA.ZONES.length, 4);
@@ -307,6 +307,32 @@ test('formatNumber usa sufijos en español', () => {
   assert.strictEqual(Logic.formatNumber(999), '999');
   assert.strictEqual(Logic.formatNumber(1500), '1,50 mil');
   assert.strictEqual(Logic.formatNumber(2500000), '2,50 M');
+});
+
+test('tarjetas de memes reales: desbloqueo por hitos y guardado compatible', () => {
+  assert.ok(DATA.MEME_CARDS.length >= 28);
+  assert.strictEqual(DATA.MEME_CARDS.filter((c) => c.media && c.media.type === 'video').length, 6);
+  assert.ok(DATA.MEME_CARDS.filter((c) => c.recreation).length >= 4);
+  DATA.MEME_CARDS.forEach((c) => {
+    if (c.media) {
+      assert.ok(c.media.src.startsWith('assets/memes/'), c.id);
+      assert.ok(c.media.credit && c.media.creditUrl, c.id + ' necesita atribución');
+    }
+  });
+  const state = Logic.createInitialState(0);
+  assert.deepStrictEqual(state.memeCards, []);
+  state.stats.collected = 60;
+  const first = Logic.checkUnlocks(state);
+  assert.ok(first.cards.some((c) => c.id === 'lolcat-wiki'));
+  assert.ok(state.memeCards.includes('gata-portatil'));
+  const second = Logic.checkUnlocks(state);
+  assert.strictEqual(second.cards.length, 0);
+  // Partida antigua sin memeCards y con ids inválidos: sanea sin romper.
+  const old = JSON.parse(JSON.stringify(state));
+  delete old.memeCards;
+  assert.deepStrictEqual(Logic.sanitizeState(old).memeCards, []);
+  old.memeCards = ['lolcat-wiki', 'inventada', 'lolcat-wiki'];
+  assert.deepStrictEqual(Logic.sanitizeState(old).memeCards, ['lolcat-wiki']);
 });
 
 console.log('\n' + passed + ' pruebas superadas.');

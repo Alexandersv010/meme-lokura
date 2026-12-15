@@ -1,7 +1,7 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.3.0): recorres un mundo 3D low-poly
+sobre memes y frases virales (v0.4.0): recorres un mundo 3D low-poly
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
 herramientas con radio creciente y bots ayudantes, limpia cada campo
@@ -83,7 +83,15 @@ cuando la mochila está llena.
   estrella viral (+10 % permanente), conservando equipo y bots.
 - **Especiales:** 🌟 memes dorados (×50) y 🧨 memes explosivos que
   recogen en cadena todo lo que haya alrededor.
-- **13 logros** y **12 frases coleccionables** desbloqueables.
+- **13 logros**, **12 frases coleccionables** y **28 tarjetas de
+  memes reales** desbloqueables por hitos: 16 imágenes y 6 vídeos
+  virales con **licencia libre** de Wikimedia Commons (dominio
+  público, CC0, CC BY, CC BY-SA; atribución en cada tarjeta y en
+  «Créditos de memes» dentro de Colección) más 6 **recreaciones
+  originales** de formatos famosos dibujadas por código. Las
+  tarjetas desbloqueadas rotan en las pantallas de La Redacción y
+  de cada zona, hay una pantalla de vídeo en el hub y un popup al
+  desbloquear (y vídeo de celebración con los memes dorados).
 - **Guardado automático local** (formato v2, con migración suave
   desde la partida clicker v1), estadísticas y borrado de partida con
   doble confirmación.
@@ -97,14 +105,15 @@ index.html                  HUD, paneles y canvas a pantalla completa
 css/styles.css              Estilos
 js/config.js                Configuración pública de Supabase (sin secretos)
 js/config.example.js        Ejemplo de configuración activada
-js/data.js                  Zonas, herramientas, bots, mejoras, logros y frases
+js/data.js                  Zonas, herramientas, bots, mejoras, logros, frases y tarjetas
+assets/memes/               Imágenes/vídeos de memes con licencia libre (atribución en el juego)
 js/game-logic.js            Lógica pura del juego (probable con Node)
 js/save-adapter.js          Guardado local, código exportable y conflictos
 js/supabase-sync.js         Supabase Auth (Google, PKCE) + tabla de partidas
 js/app.js                   Mundo 3D (Three.js): escena, cámara FP, controles, bots
 js/vendor/                  Three.js r180 vendorizado (MIT, sin CDN)
 manifest.webmanifest, sw.js PWA (instalable, sin conexión)
-icons/icon.svg              Icono vectorial (el resto del arte es procedural)
+icons/icon.svg              Icono vectorial (el resto del arte 3D es procedural)
 capacitor.config.json       App Android (Capacitor)
 src-tauri/                  App Windows (Tauri 2, Rust)
 supabase/schema.sql         Tabla game_saves + políticas RLS
