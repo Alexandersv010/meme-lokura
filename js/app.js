@@ -1,5 +1,5 @@
 /*
- * Meme lokura v0.6.0 — mundo 3D en primera persona (Three.js).
+ * Meme lokura v0.6.1 — mundo 3D en primera persona (Three.js).
  *
  * Recoges memes en campos temáticos, los llevas en la mochila a
  * La Redacción (hub central) y los publicas por risas. Herramientas
@@ -972,11 +972,12 @@ function cachedTexture(key, draw, opts) {
   return textureCache.get(key);
 }
 // Clon con otra repetición (comparte la imagen, no duplica memoria).
-function repeatTexture(tex, rx, ry) {
+function repeatTexture(tex, rx, ry, ox, oy) {
   const clone = tex.clone();
   clone.wrapS = THREE.RepeatWrapping;
   clone.wrapT = THREE.RepeatWrapping;
   clone.repeat.set(rx, ry);
+  if (ox || oy) clone.offset.set(ox || 0, oy || 0);
   clone.needsUpdate = true;
   return registerTexture(clone);
 }
@@ -1345,7 +1346,11 @@ function paintSkin(g, w, h) {
 function surfaceMaterial(key, draw, opts) {
   if (!materialCache.has(key)) {
     const o = opts || {};
-    const map = cachedTexture(key, draw, o);
+    let map = cachedTexture(o.textureKey || key, draw, o);
+    if (o.repeatXY) {
+      map = repeatTexture(map, o.repeatXY[0], o.repeatXY[1]);
+      if (o.offsetXY) map.offset.set(o.offsetXY[0], o.offsetXY[1]);
+    }
     const params = {
       map,
       color: o.color === undefined ? 0xffffff : o.color,
@@ -1372,14 +1377,20 @@ function surfaceMaterial(key, draw, opts) {
   }
   return materialCache.get(key);
 }
+// Material con la textura repetida según el tamaño real de la cara
+// (clona la textura cacheada: no pisa el repeat de otros meshes).
+function tiledMaterial(key, draw, rx, ry, opts) {
+  return surfaceMaterial(key, draw,
+    Object.assign({}, opts || {}, { repeatXY: [rx, ry] }));
+}
 // Material de suelo con repetición según tamaño real (metros por baldosa).
 function groundMaterial(kind, widthM, depthM, tileM, extra) {
   const painter = GROUND_PAINTERS[kind];
   const base = cachedTexture('ground-' + kind, painter,
     { scale: 2, repeat: true });
-  const map = repeatTexture(base,
-    Math.max(1, Math.round(widthM / tileM)),
-    Math.max(1, Math.round(depthM / tileM)));
+  // Sin redondear: baldosas cuadradas exactas aunque el borde del
+  // lóbulo corte una baldosa (no hay costura que disimular).
+  const map = repeatTexture(base, widthM / tileM, depthM / tileM);
   const params = Object.assign({
     map, roughness: 0.96, metalness: 0.0,
     bumpMap: bumpTexture(map), bumpScale: 0.35
@@ -1556,9 +1567,10 @@ function faceTexture(face, kind) {
     const rng = mulberry32(seedFrom('face' + face + kind));
     if (kind === 'golden') {
       const grad = g.createLinearGradient(0, 0, width, height);
-      grad.addColorStop(0, '#fff3c4');
-      grad.addColorStop(0.45, '#ffd94d');
-      grad.addColorStop(0.75, '#f4b41e');
+      grad.addColorStop(0, '#ffe98a');
+      grad.addColorStop(0.3, '#f4b41e');
+      grad.addColorStop(0.55, '#ffd94d');
+      grad.addColorStop(0.8, '#f4b41e');
       grad.addColorStop(1, '#ffe98a');
       g.fillStyle = grad;
     } else if (kind === 'explosive') {
@@ -1630,9 +1642,10 @@ function faceTexture(face, kind) {
     });
   }, { repeat: true });
 }
-function signTexture(lines, bg, fg) {
+function signTexture(lines, bg, fg, aspect) {
   const w = texDim(1);
-  return canvasTexture(w, w / 2, (g, width, height) => {
+  return canvasTexture(w, Math.max(48, Math.round(w / (aspect || 2))),
+    (g, width, height) => {
     const rng = mulberry32(seedFrom('sign' + lines.join('|')));
     const grad = g.createLinearGradient(0, 0, 0, height);
     grad.addColorStop(0, bg);
@@ -1722,7 +1735,7 @@ function ball(r, color, x, y, z, opts) {
 const MAT = {
   woodDark: () => surfaceMaterial('wood-dark', paintWood('#7a5c3e', true),
     { roughness: 0.9, bump: 0.8 }),
-  woodLight: () => surfaceMaterial('wood-light', paintWood('#a9743a', false),
+  woodLight: () => surfaceMaterial('wood-light', paintWood('#a9743a', true),
     { roughness: 0.88, bump: 0.7 }),
   bark: () => surfaceMaterial('bark', paintBark, { roughness: 1, bump: 1.4 }),
   leaves: () => surfaceMaterial('leaves', paintLeaves, { roughness: 0.95, bump: 1.1 }),
@@ -1737,7 +1750,31 @@ const MAT = {
   sleeve: () => surfaceMaterial('sleeve', paintFabric('#6a4fd0', '#ffd166'),
     { roughness: 0.92, bump: 0.7 }),
   glove: () => surfaceMaterial('glove', paintFabric('#2c2c38', '#ffb020'),
-    { roughness: 0.9, bump: 0.7 })
+    { roughness: 0.9, bump: 0.7 }),
+  // Caja: etiqueta/cinta en los laterales y cinta alineada en la tapa
+  // (antes la etiqueta salía también en tapa y fondo).
+  cardboardBox: () => {
+    const side = MAT.cardboard();
+    const top = surfaceMaterial('cardboard-top', (g, w, h) => {
+      const rng = mulberry32(seedFrom('cardboard-top'));
+      g.fillStyle = '#c08b4e'; g.fillRect(0, 0, w, h);
+      speckle(g, w, h, rng, 700, ['#a9743a', '#d8a868', '#8f5f30'], 0.5, 2, 0.35);
+      g.fillStyle = 'rgba(232,220,190,0.85)';
+      g.fillRect(w * 0.42, 0, w * 0.16, h);
+      g.fillStyle = 'rgba(180,160,120,0.5)';
+      g.fillRect(w * 0.42, 0, w * 0.015, h);
+      g.fillRect(w * 0.565, 0, w * 0.015, h);
+      g.strokeStyle = 'rgba(90,70,50,0.55)';
+      g.lineWidth = Math.max(2, w / 220);
+      g.strokeRect(w * 0.03, h * 0.03, w * 0.94, h * 0.94);
+    }, { roughness: 0.94, bump: 0.35 });
+    const bottom = surfaceMaterial('cardboard-bottom', (g, w, h) => {
+      const rng = mulberry32(seedFrom('cardboard-bottom'));
+      g.fillStyle = '#a87a42'; g.fillRect(0, 0, w, h);
+      speckle(g, w, h, rng, 600, ['#8f6534', '#c09a5e'], 0.5, 2, 0.35);
+    }, { roughness: 0.96, bump: 0.3 });
+    return [side, side, top, bottom, side, side];
+  }
 };
 
 function buildSkyAndLights() {
@@ -1745,12 +1782,16 @@ function buildSkyAndLights() {
   const skyW = texDim(2);
   const skyTex = canvasTexture(skyW, skyW / 2, (g, w, h) => {
     const grad = g.createLinearGradient(0, 0, 0, h);
+    // El ecuador de la esfera (horizonte) está en y = h/2: el
+    // resplandor cálido va ahí, no en el polo inferior.
     grad.addColorStop(0, '#1d1150');
-    grad.addColorStop(0.34, '#4a34a8');
-    grad.addColorStop(0.58, '#8a5fd0');
-    grad.addColorStop(0.78, '#e08bd0');
-    grad.addColorStop(0.93, '#ffc98a');
-    grad.addColorStop(1, '#ffe3b0');
+    grad.addColorStop(0.2, '#4a34a8');
+    grad.addColorStop(0.34, '#8a5fd0');
+    grad.addColorStop(0.44, '#e08bd0');
+    grad.addColorStop(0.5, '#ffc98a');
+    grad.addColorStop(0.54, '#c98bb8');
+    grad.addColorStop(0.72, '#5a4496');
+    grad.addColorStop(1, '#2c1c58');
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
     const rng = mulberry32(2026);
@@ -1764,7 +1805,7 @@ function buildSkyAndLights() {
     g.globalAlpha = 1;
     // Bandas suaves de nubes altas cerca del horizonte.
     for (let i = 0; i < 26; i += 1) {
-      const y = h * (0.55 + rng() * 0.34);
+      const y = h * (0.34 + rng() * 0.14);
       const x = rng() * w;
       const rx = w * (0.06 + rng() * 0.16);
       g.fillStyle = rng() < 0.5 ? 'rgba(255,214,232,0.16)' : 'rgba(255,240,214,0.14)';
@@ -1785,8 +1826,9 @@ function buildSkyAndLights() {
     const envTex = canvasTexture(512, 256, (g, w, h) => {
       const grad = g.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, '#3a2680');
-      grad.addColorStop(0.55, '#c9a8e8');
-      grad.addColorStop(0.78, '#ffd9a0');
+      grad.addColorStop(0.38, '#c9a8e8');
+      grad.addColorStop(0.5, '#ffd9a0');
+      grad.addColorStop(0.56, '#8a6ab8');
       grad.addColorStop(1, '#4a3577');
       g.fillStyle = grad; g.fillRect(0, 0, w, h);
       const sun = g.createRadialGradient(w * 0.72, h * 0.34, 2, w * 0.72, h * 0.34, w * 0.16);
@@ -1934,11 +1976,22 @@ function drapedGrid(minX, maxX, minY, maxY, step, yOff, keep, colorFn) {
 }
 
 // Cinta vertical/horizontal siguiendo un contorno (barrera, marco).
-function contourRibbon(points, center, innerOff, outerOff, yBottom, yTop) {
+// UV por longitud de arco real: u avanza 1 cada `uTileM` metros y
+// v recorre `vRepeat`; así las celdas de la barrera salen cuadradas
+// y el marco no se estira. La primera columna se duplica al final
+// para que la costura no interpole la textura al revés.
+function contourRibbon(points, center, innerOff, outerOff, yBottom, yTop,
+  uTileM, vRepeat) {
   const n = points.length;
-  const positions = new Float32Array(n * 2 * 3);
-  const uvs = new Float32Array(n * 2 * 2);
-  points.forEach((pt, i) => {
+  const positions = new Float32Array((n + 1) * 2 * 3);
+  const uvs = new Float32Array((n + 1) * 2 * 2);
+  let arc = 0;
+  for (let i = 0; i <= n; i += 1) {
+    const pt = points[i % n];
+    if (i > 0) {
+      const prev = points[(i - 1) % n];
+      arc += Math.hypot(pt.x - prev.x, pt.y - prev.y) * S;
+    }
     const dx = pt.x - center.x;
     const dy = pt.y - center.y;
     const len = Math.hypot(dx, dy) || 1;
@@ -1953,13 +2006,14 @@ function contourRibbon(points, center, innerOff, outerOff, yBottom, yTop) {
     positions[i * 6 + 3] = ox * S;
     positions[i * 6 + 4] = Terrain.heightAt(ox, oy) + yTop;
     positions[i * 6 + 5] = oy * S;
-    uvs[i * 4] = i * 0.55; uvs[i * 4 + 1] = 0;
-    uvs[i * 4 + 2] = i * 0.55; uvs[i * 4 + 3] = 1;
-  });
+    const u = arc / (uTileM || 3);
+    uvs[i * 4] = u; uvs[i * 4 + 1] = 0;
+    uvs[i * 4 + 2] = u; uvs[i * 4 + 3] = vRepeat || 1;
+  }
   const indices = [];
   for (let i = 0; i < n; i += 1) {
     const a = i * 2;
-    const b = ((i + 1) % n) * 2;
+    const b = (i + 1) * 2;
     indices.push(a, b, a + 1, b, b + 1, a + 1);
   }
   const geo = new THREE.BufferGeometry();
@@ -2010,11 +2064,11 @@ function buildIsland() {
   // Agua alrededor de la isla, con oleaje suave en la textura.
   const waterTex = repeatTexture(cachedTexture('water', (g, w, h) => {
     const rng = mulberry32(seedFrom('water'));
-    const grad = g.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#4a7fd8');
-    grad.addColorStop(0.55, '#3a5fc0');
-    grad.addColorStop(1, '#5a4fb8');
-    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    // Base uniforme + manchas envueltas: un degradado diagonal se
+    // repetía en damero visible sobre el agua.
+    g.fillStyle = '#3f66c4'; g.fillRect(0, 0, w, h);
+    blotches(g, w, h, rng, 30, ['#4a7fd8', '#3555b0', '#5a4fb8'],
+      w * 0.06, w * 0.2, 0.35);
     g.strokeStyle = 'rgba(255,255,255,0.5)';
     for (let i = 0; i < 90; i += 1) {
       const y = rng() * h;
@@ -2247,7 +2301,7 @@ function buildTerraces() {
       { material: MAT.woodDark() }));
     const signFace = new THREE.MeshStandardMaterial({
       map: signTexture(['⬆️ Terraza ' + zone.icon,
-        '🧰 Cofre · necesitas saltar 👟'], '#2b1a52', '#ffd166'),
+        '🧰 Cofre · necesitas saltar 👟'], '#2b1a52', '#ffd166', 6.4 / 2.5),
       roughness: 0.62, metalness: 0.08 });
     const board = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.5, 0.18),
       [MAT.woodDark(), MAT.woodDark(), MAT.woodDark(), MAT.woodDark(),
@@ -2282,7 +2336,9 @@ function buildTerrain() {
     const center = Terrain.zoneCenter(zone);
     // Suelo temático drapado sobre el lóbulo orgánico de la zona;
     // el tinte sigue el % limpio como antes.
-    const groundMat = groundMaterial(zone.id, zone.w * S, zone.h * S,
+    const lobeDims = Terrain.ZONE_LOBE;
+    const groundMat = groundMaterial(zone.id,
+      (lobeDims.halfW * 2 + 60) * S, (lobeDims.halfH * 2 + 60) * S,
       zone.id === 'foro' ? 11 : 9);
     groundMat.polygonOffset = true;
     groundMat.polygonOffsetFactor = -2;
@@ -2302,16 +2358,19 @@ function buildTerrain() {
     scene.add(ground);
     // Marco metálico siguiendo el contorno del lóbulo.
     const frameTex = cachedTexture('frame-metal',
-      paintMetalPaint('#e8e4f4', null), { repeat: true });
+      paintBrushedMetal('#e8e4f4'), { repeat: true });
+    // Borde pintado a ras de suelo (no una pared): en zonas
+    // desbloqueadas es lo único que marca el límite.
     const frameMat = new THREE.MeshStandardMaterial({
-      map: frameTex, bumpMap: bumpTexture(frameTex), bumpScale: 0.15,
+      map: frameTex, bumpMap: bumpTexture(frameTex), bumpScale: 0.1,
       color: hslColor(zone.hue, 0.65, 0.55),
-      emissive: hslColor(zone.hue, 0.7, 0.18),
-      roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide });
+      emissive: hslColor(zone.hue, 0.7, 0.12),
+      roughness: 0.78, metalness: 0.12, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -1 });
     const contour = Terrain.contourPoints(
       (x, y) => Terrain.zoneSDF(zone, x, y), center.x, center.y, 110, 1100);
     const frame = new THREE.Mesh(
-      contourRibbon(contour, center, -13, 13, 0.1, 0.1), frameMat);
+      contourRibbon(contour, center, -7, 7, 0.07, 0.07, 1.4, 1), frameMat);
     frame.receiveShadow = true;
     scene.add(frame);
     // Barrera translúcida siguiendo el lóbulo (solo si bloqueada).
@@ -2340,7 +2399,7 @@ function buildTerrain() {
       emissive: 0x4a34a8, emissiveIntensity: 0.55,
       roughness: 0.3, side: THREE.DoubleSide, depthWrite: false });
     const wall = new THREE.Mesh(
-      contourRibbon(contour, center, 0, 0, -0.3, 4.6), wallMat);
+      contourRibbon(contour, center, 0, 0, -0.3, 4.6, 4.9, 1), wallMat);
     barrier.add(wall);
     const lockSign = new THREE.Sprite(new THREE.SpriteMaterial({
       map: signTexture(['🔒 ' + zone.name, 'Necesitas una 🔑 llave viral'],
@@ -2350,6 +2409,9 @@ function buildTerrain() {
     lockSign.position.set(center.x * 0.82 * S,
       groundY(center.x * 0.82, center.y * 0.82) + 6.4, center.y * 0.82 * S);
     barrier.add(lockSign);
+    // Solo las zonas bloqueadas tienen pared: la inicial ya viene
+    // desbloqueada y no debe mostrarla ni al cargar.
+    barrier.visible = !state.zones[zone.id].unlocked;
     scene.add(barrier);
     // Cartel con el nombre en la esquina cercana al hub, sobre el suelo.
     const signLX = zone.x + (zone.x < 0 ? zone.w - 130 : 130);
@@ -2360,7 +2422,7 @@ function buildTerrain() {
     sign.add(cyl(0.09, 0.11, 3.4, 0x5a4632, 1.6, 1.7, 0, 10,
       { material: MAT.woodDark() }));
     const signFace = new THREE.MeshStandardMaterial({
-      map: signTexture([zone.icon + ' ' + zone.name], '#2b1a52', '#ffffff'),
+      map: signTexture([zone.icon + ' ' + zone.name], '#2b1a52', '#ffffff', 5.6 / 2.2),
       roughness: 0.62, metalness: 0.08 });
     const board = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.2, 0.18),
       [MAT.woodDark(), MAT.woodDark(), MAT.woodDark(), MAT.woodDark(),
@@ -2503,7 +2565,7 @@ function buildZoneDecor(zone) {
         speckle(g, w, h, r2, 120, ['#ffffff'], 0.6, 2, 0.5);
       }, { aspect: 2, roughness: 0.25, bump: 0,
            emissive: 0xffffff, emissiveIntensity: 0.85, emissiveMap: true });
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.05), feed);
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.9), feed);
       screen.position.set(0, 1.5, 0.1);
       prop.add(screen);
       prop.add(cyl(0.07, 0.09, 0.5, 0x333344, 0, 0.25, 0, 10,
@@ -2570,8 +2632,11 @@ function buildFencesAndTrees() {
   });
   postMesh.castShadow = true;
   scene.add(postMesh);
+  // Una sola banda de tabla a lo largo del travesaño (antes salían
+  // 4 tablillas apiladas en 16 cm, repetidas 6 veces).
   const railTex = repeatTexture(
-    cachedTexture('wood-rail', paintWood('#96754e', false), { repeat: true }), 6, 1);
+    cachedTexture('wood-rail', paintWood('#96754e', false), { repeat: true }),
+    2, 0.25, 0, 0.375);
   const railMat = new THREE.MeshStandardMaterial({
     map: railTex, bumpMap: bumpTexture(railTex), bumpScale: 0.25,
     roughness: 0.9 });
@@ -2621,7 +2686,9 @@ function buildFencesAndTrees() {
   const trunkMesh = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.22, 0.34, 1.8, 9), MAT.bark(), trees.length);
   const crownMesh = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(1.7, 4.2, 10), MAT.leaves(), trees.length);
+    new THREE.ConeGeometry(1.7, 4.2, 10),
+    tiledMaterial('leaves-crown', paintLeaves, 4, 2,
+      { textureKey: 'leaves', roughness: 0.95, bump: 1.1 }), trees.length);
   trees.forEach(([x, y, scale], i) => {
     const gy = groundY(x, y);
     dummy.rotation.set(0, rng() * Math.PI, 0);
@@ -2643,27 +2710,30 @@ function buildFencesAndTrees() {
 function buildHub() {
   const hub = new THREE.Group();
   // Plaza de losas de piedra con borde metálico.
-  const plazaTex = repeatTexture(
-    cachedTexture('ground-stone', GROUND_PAINTERS.stone,
-      { scale: 2, repeat: true }), 7, 7);
+  const stoneTop = tiledMaterial('plaza-top', GROUND_PAINTERS.stone, 7, 7,
+    { textureKey: 'ground-stone', scale: 2, roughness: 0.88, bump: 0.75 });
+  const stoneSide = tiledMaterial('plaza-side', GROUND_PAINTERS.stone, 24, 0.5,
+    { textureKey: 'ground-stone', scale: 2, roughness: 0.92, bump: 0.75,
+      offsetXY: [0, 0.25] });
   const platform = cyl(DATA.HUB.radius * S, DATA.HUB.radius * S + 0.6, 0.5,
-    0x4a33a0, 0, 0.25, 0, 40, {
-      material: new THREE.MeshStandardMaterial({
-        map: plazaTex, bumpMap: bumpTexture(plazaTex), bumpScale: 0.3,
-        roughness: 0.88 }) });
+    0x4a33a0, 0, 0.25, 0, 40, { material: [stoneSide, stoneTop, stoneSide] });
   hub.add(platform);
+  const foundationSide = tiledMaterial('foundation-side',
+    GROUND_PAINTERS.stone, 26, 1,
+    { textureKey: 'ground-stone', scale: 2, roughness: 0.95, bump: 0.9 });
   const foundation = cyl(DATA.HUB.radius * S + 0.7, DATA.HUB.radius * S + 1.6,
-    1.6, 0x6b5a8c, 0, -0.55, 0, 40, {
-      material: surfaceMaterial('stone-trim', GROUND_PAINTERS.stone,
-        { roughness: 0.95, bump: 0.9 }) });
+    1.6, 0x6b5a8c, 0, -0.55, 0, 40,
+    { material: [foundationSide, stoneTop, foundationSide] });
   hub.add(foundation);
   // Edificio de La Redacción: ladrillo visto con estuco.
   const building = new THREE.Group();
-  const brickTex = repeatTexture(
-    cachedTexture('brick', paintBrick, { scale: 2, repeat: true }), 2.4, 1.3);
-  const brickMat = new THREE.MeshStandardMaterial({
-    map: brickTex, bumpMap: bumpTexture(brickTex), bumpScale: 0.4,
-    roughness: 0.92 });
+  // Ladrillo a escala real por cara: repeticiones enteras para que
+  // no se corte un ladrillo en las esquinas (antes 2,4×1,3 en todas
+  // las caras: ladrillos de 1,15 m y distinta escala en los lados).
+  const brickFront = tiledMaterial('brick-front', paintBrick, 6, 3,
+    { textureKey: 'brick', scale: 2, roughness: 0.92, bump: 1 });
+  const brickSide = tiledMaterial('brick-side', paintBrick, 4, 3,
+    { textureKey: 'brick', scale: 2, roughness: 0.92, bump: 1 });
   const stuccoMat = surfaceMaterial('stucco', (g, w, h) => {
     const rng = mulberry32(seedFrom('stucco'));
     g.fillStyle = '#f0e4d0'; g.fillRect(0, 0, w, h);
@@ -2671,41 +2741,91 @@ function buildHub() {
     blotches(g, w, h, rng, 14, ['#e4d4b8'], w * 0.05, w * 0.15, 0.25);
   }, { roughness: 0.95, bump: 0.7 });
   const walls = new THREE.Mesh(new THREE.BoxGeometry(11, 5.6, 8),
-    [brickMat, brickMat, stuccoMat, stuccoMat, brickMat, brickMat]);
+    [brickSide, brickSide, stuccoMat, stuccoMat, brickFront, brickFront]);
   walls.position.y = 3.3;
   walls.castShadow = true; walls.receiveShadow = true;
   building.add(walls);
   // Zócalo y cornisa de piedra.
+  const zocaloFront = tiledMaterial('zocalo-front', GROUND_PAINTERS.stone,
+    7, 1, { textureKey: 'ground-stone', scale: 2, roughness: 0.9, bump: 0.8 });
+  const zocaloSide = tiledMaterial('zocalo-side', GROUND_PAINTERS.stone,
+    5, 1, { textureKey: 'ground-stone', scale: 2, roughness: 0.9, bump: 0.8 });
   building.add(box(11.4, 0.7, 8.4, 0x8a7aa8, 0, 0.85, 0,
-    { material: surfaceMaterial('stone-trim', GROUND_PAINTERS.stone,
-      { roughness: 0.9, bump: 0.8 }) }));
+    { material: [zocaloSide, zocaloSide, zocaloFront, zocaloFront,
+      zocaloFront, zocaloFront] }));
+  // (la textura 'stucco' ya existe: el pintor no se vuelve a llamar)
+  const corniceFront = tiledMaterial('cornice-front', null, 10, 1,
+    { textureKey: 'stucco', roughness: 0.95, bump: 0.7 });
+  const corniceSide = tiledMaterial('cornice-side', null, 7, 1,
+    { textureKey: 'stucco', roughness: 0.95, bump: 0.7 });
   building.add(box(11.5, 0.45, 8.5, 0xf0e4d0, 0, 6.25, 0,
-    { material: stuccoMat }));
-  // Tejado de tejas con cumbrera.
+    { material: [corniceSide, corniceSide, corniceFront, corniceFront,
+      corniceFront, corniceFront] }));
+  // Tejado a dos aguas con UV planas por faldón: las tejas corren
+  // pendiente abajo, alineadas en cumbrera y aleros, a escala real
+  // (teja ≈ 0,39 m). Antes era un cono-pirámide con repeat 6×2:
+  // 1,5 repeticiones por cara, tejas convergentes en el ápice y
+  // estiradas por la escala z.
   const roofTex = repeatTexture(
-    cachedTexture('roof-tiles', paintRoofTiles, { scale: 2, repeat: true }), 6, 2);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(8.6, 3.4, 4),
-    new THREE.MeshStandardMaterial({
-      map: roofTex, bumpMap: bumpTexture(roofTex), bumpScale: 0.45,
-      roughness: 0.85 }));
-  roof.position.y = 8.1;
-  roof.rotation.y = Math.PI / 4;
-  roof.scale.set(1, 1, 0.74);
-  roof.castShadow = true;
+    cachedTexture('roof-tiles', paintRoofTiles, { scale: 2, repeat: true }), 4, 2);
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: roofTex, bumpMap: bumpTexture(roofTex), bumpScale: 0.45,
+    roughness: 0.85, side: THREE.DoubleSide });
+  const ridgeY = 9.35; const eaveY = 6.45;
+  const roofHalfW = 6.15; const roofHalfD = 4.6;
+  const roofGeo = new THREE.BufferGeometry();
+  roofGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    -roofHalfW, ridgeY, 0, roofHalfW, ridgeY, 0,
+    roofHalfW, eaveY, roofHalfD, -roofHalfW, eaveY, roofHalfD,
+    roofHalfW, ridgeY, 0, -roofHalfW, ridgeY, 0,
+    -roofHalfW, eaveY, -roofHalfD, roofHalfW, eaveY, -roofHalfD
+  ]), 3));
+  roofGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
+    0, 1, 1, 1, 1, 0, 0, 0,
+    0, 1, 1, 1, 1, 0, 0, 0
+  ]), 2));
+  roofGeo.setIndex([0, 3, 2, 0, 2, 1, 4, 7, 6, 4, 6, 5]);
+  roofGeo.computeVertexNormals();
+  const roof = new THREE.Mesh(roofGeo, roofMat);
+  roof.castShadow = true; roof.receiveShadow = true;
   building.add(roof);
+  // Hastiales de ladrillo cerrando los extremos bajo cada faldón.
+  const gableMat = tiledMaterial('brick-gable', paintBrick, 5, 1.2,
+    { textureKey: 'brick', scale: 2, roughness: 0.92, bump: 1,
+      side: THREE.DoubleSide });
+  [-5.5, 5.5].forEach((gx) => {
+    const gableGeo = new THREE.BufferGeometry();
+    gableGeo.setAttribute('position', new THREE.BufferAttribute(
+      new Float32Array([gx, eaveY, -roofHalfD, gx, eaveY, roofHalfD,
+        gx, ridgeY, 0]), 3));
+    gableGeo.setAttribute('uv', new THREE.BufferAttribute(
+      new Float32Array([0, 0, 1, 0, 0.5, 1]), 2));
+    gableGeo.setIndex(gx > 0 ? [0, 1, 2] : [0, 2, 1]);
+    gableGeo.computeVertexNormals();
+    const gable = new THREE.Mesh(gableGeo, gableMat);
+    gable.castShadow = true; gable.receiveShadow = true;
+    building.add(gable);
+  });
+  // Cumbrera de teja curva sobre la arista.
+  const ridgeCap = cyl(0.17, 0.17, roofHalfW * 2 + 0.1, 0xc9612e, 0, ridgeY + 0.03, 0, 12,
+    { material: surfaceMaterial('ridge-cap', paintPlastic('#c9612e'),
+      { roughness: 0.8, bump: 0.4 }) });
+  ridgeCap.rotation.z = Math.PI / 2;
+  building.add(ridgeCap);
   const signFace = new THREE.MeshStandardMaterial({
-    map: signTexture(['📰 La Redacción'], '#ffb020', '#2b1a00'),
+    map: signTexture(['📰 La Redacción'], '#ffb020', '#2b1a00', 9.6 / 2.1),
     roughness: 0.55, metalness: 0.1,
     emissive: 0xcc7a00, emissiveIntensity: 0.18 });
   const signBoard = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.1, 0.25),
     [MAT.woodDark(), MAT.woodDark(), MAT.woodDark(), MAT.woodDark(),
      signFace, MAT.woodDark()]);
-  signBoard.position.set(0, 6.9, 4.3);
+  signBoard.position.set(0, 6.75, 4.72);
   signBoard.castShadow = true;
   building.add(signBoard);
   // Puerta de madera con marco, mirilla y pomo (cara sur, hacia el spawn).
   building.add(box(2.7, 3.9, 0.24, 0xf0e4d0, 0, 2.45, 4.02,
-    { material: stuccoMat }));
+    { material: tiledMaterial('stucco-doorframe', null, 1, 1.5,
+      { textureKey: 'stucco', roughness: 0.95, bump: 0.7 }) }));
   const doorMat = surfaceMaterial('door-wood', (g, w, h) => {
     paintWood('#6e4526', true)(g, w, h);
     g.strokeStyle = 'rgba(40,22,8,0.8)';
@@ -2787,8 +2907,10 @@ function buildHub() {
       g.beginPath(); g.moveTo(i * w / 8, 0); g.lineTo(i * w / 8, h); g.stroke();
       g.beginPath(); g.moveTo(0, i * h / 8); g.lineTo(w, i * h / 8); g.stroke();
     }
+    // Anillo de acento cerca del polo (centro de la parabólica):
+    // una banda horizontal del lienzo es un paralelo en la esfera.
     g.fillStyle = '#ffb020';
-    g.beginPath(); g.arc(w / 2, h / 2, w * 0.07, 0, Math.PI * 2); g.fill();
+    g.fillRect(0, h * 0.1, w, h * 0.045);
     speckle(g, w, h, rng, 300, ['#c8d0de', '#ffffff'], 0.6, 2, 0.35);
   }, { roughness: 0.38, metalness: 0.55, bump: 0.4, side: THREE.DoubleSide });
   const dish = new THREE.Mesh(
@@ -2845,7 +2967,7 @@ function buildHub() {
     const dist = 7.5 + rng() * 3;
     const crate = box(1.1, 1.1, 1.1, 0xc98d4e,
       Math.cos(angle) * dist, 1.05 + (i > 7 ? 1.1 : 0), Math.sin(angle) * dist,
-      { material: MAT.cardboard() });
+      { material: MAT.cardboardBox() });
     crate.rotation.y = rng() * Math.PI;
     hub.add(crate);
   }
@@ -2923,9 +3045,10 @@ function buildBillboard(x, y, faceX, faceY, offset, big) {
   group.add(cyl(0.12, 0.14, 2.6, 0x3c3c50, width / 2 - 0.5, 1.3, -0.15, 12,
     { material: MAT.metalDark() }));
   group.add(box(width + 0.35, height + 0.35, 0.22, 0x241448, 0, 2.4 + height / 2, -0.08,
-    { material: surfaceMaterial('billboard-frame',
-      paintMetalPaint('#2b1a52', '#ffb020'),
-      { roughness: 0.45, metalness: 0.55, bump: 0.3 }) }));
+    { material: tiledMaterial('billboard-frame-wide',
+      paintMetalPaint('#2b1a52', '#ffb020'), 3, 1,
+      { textureKey: 'billboard-frame', roughness: 0.45, metalness: 0.55,
+        bump: 0.3 }) }));
   group.add(box(width + 0.1, 0.09, 0.06, 0xffd166, 0, 2.32, 0.06,
     { emissive: 0xffaa00, emissiveIntensity: 1.5 }));
   const canvasEl = document.createElement('canvas');
@@ -2953,20 +3076,22 @@ function buildHubVideoScreen() {
   group.add(cyl(0.12, 0.14, 2.6, 0x3c3c50, width / 2 - 0.5, 1.3, -0.15, 12,
     { material: MAT.metalDark() }));
   group.add(box(width + 0.35, height + 0.35, 0.22, 0x241448, 0, 2.4 + height / 2, -0.08,
-    { material: surfaceMaterial('billboard-frame',
-      paintMetalPaint('#2b1a52', '#ffb020'),
-      { roughness: 0.45, metalness: 0.55, bump: 0.3 }) }));
+    { material: tiledMaterial('billboard-frame-wide',
+      paintMetalPaint('#2b1a52', '#ffb020'), 3, 1,
+      { textureKey: 'billboard-frame', roughness: 0.45, metalness: 0.55,
+        bump: 0.3 }) }));
   group.add(box(width + 0.1, 0.09, 0.06, 0xff5fa2, 0, 2.32, 0.06,
     { emissive: 0xff2a7a, emissiveIntensity: 1.5 }));
   const placeholder = canvasTexture(texDim(1), texDim(1) * 0.75, (g, w, h) => {
+    const k = w / 512; // fuentes proporcionales también en calidad baja
     g.fillStyle = '#1b1035'; g.fillRect(0, 0, w, h);
-    g.font = '110px system-ui, "Segoe UI Emoji", sans-serif';
+    g.font = Math.round(110 * k) + 'px system-ui, "Segoe UI Emoji", sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('🎬', w / 2, h * 0.38);
     g.fillStyle = '#cdbffb';
-    g.font = '800 40px system-ui, sans-serif';
+    g.font = '800 ' + Math.round(40 * k) + 'px system-ui, sans-serif';
     g.fillText('Cine de memes', w / 2, h * 0.68);
-    g.font = '600 30px system-ui, sans-serif';
+    g.font = '600 ' + Math.round(30 * k) + 'px system-ui, sans-serif';
     g.fillText('Desbloquea un vídeo para verlo aquí', w / 2, h * 0.8);
   });
   const video = document.createElement('video');
@@ -2976,6 +3101,18 @@ function buildHubVideoScreen() {
   video.preload = 'metadata';
   const videoTexture = new THREE.VideoTexture(video);
   videoTexture.colorSpace = THREE.SRGBColorSpace;
+  // Recorte «cover» según el aspecto real del vídeo: sin estirar.
+  video.addEventListener('loadedmetadata', () => {
+    const va = video.videoWidth / Math.max(1, video.videoHeight);
+    const pa = width / height;
+    if (va > pa) {
+      videoTexture.repeat.set(pa / va, 1);
+      videoTexture.offset.set((1 - pa / va) / 2, 0);
+    } else {
+      videoTexture.repeat.set(1, va / pa);
+      videoTexture.offset.set(0, (1 - va / pa) / 2);
+    }
+  });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
     new THREE.MeshBasicMaterial({ map: placeholder, toneMapped: false }));
   screen.position.set(0, 2.4 + height / 2, 0.05);
@@ -3119,7 +3256,7 @@ function refreshZoneVisuals() {
     }
     visual.barrier.visible = !zs.unlocked;
     visual.frameMat.emissive.copy(
-      zs.cleared ? new THREE.Color(0x2fae4e) : hslColor(zone.hue, 0.7, 0.18));
+      zs.cleared ? new THREE.Color(0x1e7a3c) : hslColor(zone.hue, 0.7, 0.12));
   });
   refreshMemeColors();
 }
@@ -3236,7 +3373,7 @@ function buildBotModel(type) {
       spinners.push(spinner);
     });
     cargo = box(0.85, 0.85, 0.85, 0xc98d4e, 0, -1.0, 0,
-      { material: MAT.cardboard() });
+      { material: MAT.cardboardBox() });
     group.add(cargo);
     group.add(cyl(0.04, 0.04, 0.6, 0x666677, 0, -0.45, 0, 8,
       { material: MAT.metalLight() }));
@@ -3336,7 +3473,7 @@ function buildBotModel(type) {
       });
     });
     cargo = box(0.95, 0.8, 0.8, 0xc98d4e, 0, 1.05, -0.95,
-      { material: MAT.cardboard() });
+      { material: MAT.cardboardBox() });
     group.add(cargo);
   }
   group.userData = { cargo, spinners, lastX: 0, lastY: 0, heading: 0 };
@@ -3483,7 +3620,7 @@ function buildToolModels() {
         gg.fillStyle = '#ff5fa2';
         gg.beginPath(); gg.arc(w * 0.72, h * 0.52, w * 0.055, 0, Math.PI * 2); gg.fill();
         gg.fillStyle = 'rgba(255,255,255,0.9)';
-        gg.font = '800 ' + Math.round(w * 0.075) + 'px system-ui, sans-serif';
+        gg.font = '800 ' + Math.round(w * 0.052) + 'px system-ui, sans-serif';
         gg.textAlign = 'center';
         gg.fillText('🌀 MEME-VAC', w / 2, h * 0.86);
       }, { roughness: 0.34, bump: 0.35, clearcoat: 0.7 });
@@ -3498,7 +3635,7 @@ function buildToolModels() {
           grad.addColorStop(0, 'rgba(216,244,255,0.95)');
           grad.addColorStop(1, 'rgba(150,210,240,0.95)');
           gg.fillStyle = grad; gg.fillRect(0, 0, w, h);
-          gg.font = Math.round(w * 0.2) + 'px system-ui, "Segoe UI Emoji", sans-serif';
+          gg.font = Math.round(w * 0.13) + 'px system-ui, "Segoe UI Emoji", sans-serif';
           gg.textAlign = 'center';
           gg.fillText('😂 🤣 😹', w / 2, h * 0.62);
         }, { roughness: 0.15, bump: 0, clearcoat: 1,
@@ -3954,6 +4091,7 @@ function init3d() {
   hubGroup = buildHub();
   buildMemeScreens();
   buildMemeMeshes();
+  refreshZoneVisuals();
   buildFlyingPool();
   buildParticles();
   buildToolModels();
@@ -4965,7 +5103,7 @@ function renderSettings() {
   helpActions.appendChild(helpBtn);
   body.appendChild(helpActions);
   const privacy = el('p', 'hint');
-  privacy.innerHTML = 'Meme lokura v0.6.0 · <a href="privacy.html">Política de privacidad</a>';
+  privacy.innerHTML = 'Meme lokura v0.6.1 · <a href="privacy.html">Política de privacidad</a>';
   body.appendChild(privacy);
 
   body.appendChild(el('h3', null, '⚠️ Zona peligrosa'));
