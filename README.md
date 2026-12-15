@@ -1,9 +1,11 @@
 # Meme lokura 🤣
 
-Videojuego incremental en español sobre memes y frases virales: haz clic
-para crear memes, acumula **risas**, automatiza la producción con
-generadores, compra mejoras, desbloquea logros y frases, atrapa memes
-dorados y haz prestigio para ganar estrellas virales.
+Videojuego incremental **físico** en español sobre memes y frases
+virales (v0.2.0): recorres un mundo cenital lleno de memes, los
+recoges, los llevas en tu mochila a **📰 La Redacción** y los publicas
+a cambio de **risas**. Compra herramientas con radio creciente y bots
+ayudantes, limpia cada campo de internet y desbloquea zonas nuevas
+con llaves virales.
 
 Una sola base de código web (HTML/CSS/JavaScript sin dependencias) se
 empaqueta como:
@@ -44,37 +46,55 @@ npx serve .
 Abrir `index.html` directamente también funciona, pero la PWA
 (instalación y modo sin conexión) necesita `https` o `localhost`.
 
-## Mecánicas
+## Cómo se juega
 
-- **Botón principal** con frases originales, caras cambiantes, números
-  flotantes, combo por clics rápidos (+1 % por combo, máx. +50 %) y
-  clics críticos (×7) desbloqueables.
-- **10 generadores** (amigo gracioso → fábrica de tendencias) con
-  costes crecientes y compra ×1/×10/×100/máxima.
-- **16 mejoras**: clic, generadores concretos, producción global,
-  críticos y ganancias sin conexión.
-- **14 logros** y **12 frases coleccionables** desbloqueables.
-- **Meme dorado** aleatorio: frenesí ×3 durante 20 s o risas al instante.
-- **Prestigio**: reinicia la partida a cambio de estrellas virales
-  (+10 % permanente cada una); conserva logros, frases y estadísticas.
-- **Guardado automático local**, ganancias sin conexión (50 % hasta
-  8 h de base, mejorable a 100 %/24 h), estadísticas y borrado de
-  partida con doble confirmación.
+**Controles:** muévete con **WASD / flechas** o **arrastrando** en
+pantalla (joystick virtual, ratón o dedo). `E` abre la tienda, `M` las
+zonas y `Esc` cierra los paneles. La cámara te sigue por un mundo más
+grande que la pantalla, con minimapa.
+
+- **El bucle:** sal de La Redacción (hub central) a un campo, recoge
+  memes al pasar sobre ellos, llena la **mochila** y vuelve al hub
+  para **publicarlos** y convertirlos en risas 😂. El HUD muestra
+  risas, mochila, zona actual, memes restantes y % limpio.
+- **4 zonas** temáticas con cientos de memes cada una: 🕸️ *Foro
+  perdido*, 💬 *Grupo de WhatsApp*, 📱 *Para Ti* y 🔴 *Directo
+  infinito*. Al limpiarse pasan de gris/caos a color y luz.
+- **Herramientas** (en la tienda de La Redacción): 👐 manos → 🥅 red
+  cazamemes → 🌀 aspiradora de memes → 🧲 imán viral → 💥 lanzamemes
+  de onda expansiva → 🕳️ agujero negro viral, con radio de recogida
+  creciente. Mejoras por niveles: mochila, velocidad, valor por meme
+  y motores/cajas de bots.
+- **Bots ayudantes:** 🤖 recogedores y 🛸 drones virales que recogen
+  memes por los campos y los llevan a La Redacción solos (se ven
+  moviéndose por el mundo). Sin conexión siguen publicando al 50 %
+  hasta 8 h, retirando memes reales de los campos.
+- **Llaves y bonus:** limpiar una zona al 100 % da una **🔑 llave
+  viral** para abrir la zona que elijas y un **bonus permanente
+  global** (+valor, +mochila, +velocidad…). Limpiar las 4 permite una
+  **nueva temporada**: los campos se rellenan a cambio de una ★
+  estrella viral (+10 % permanente), conservando equipo y bots.
+- **Especiales:** 🌟 memes dorados (×50) y 🧨 memes explosivos que
+  recogen en cadena todo lo que haya alrededor.
+- **13 logros** y **12 frases coleccionables** desbloqueables.
+- **Guardado automático local** (formato v2, con migración suave
+  desde la partida clicker v1), estadísticas y borrado de partida con
+  doble confirmación.
 - **Exportar/importar código** de partida como respaldo manual entre
-  dispositivos (con suma de comprobación para detectar códigos dañados).
+  dispositivos (los códigos v1 también se importan y migran).
 
 ## Arquitectura
 
 ```text
-index.html                  Interfaz (una página, responsive)
+index.html                  HUD, paneles y canvas a pantalla completa
 css/styles.css              Estilos
 js/config.js                Configuración pública de Supabase (sin secretos)
 js/config.example.js        Ejemplo de configuración activada
-js/data.js                  Generadores, mejoras, logros y frases (originales)
+js/data.js                  Zonas, herramientas, bots, mejoras, logros y frases
 js/game-logic.js            Lógica pura del juego (probable con Node)
 js/save-adapter.js          Guardado local, código exportable y conflictos
 js/supabase-sync.js         Supabase Auth (Google, PKCE) + tabla de partidas
-js/app.js                   Interfaz, bucle principal y eventos
+js/app.js                   Mundo en canvas: cámara, controles, bots, dibujo
 manifest.webmanifest, sw.js PWA (instalable, sin conexión)
 icons/icon.svg              Icono vectorial (único gráfico; sin binarios)
 capacitor.config.json       App Android (Capacitor)
@@ -125,8 +145,7 @@ botón de inicio de sesión permanece oculto.
      variables → Actions → Variables*, crea `SUPABASE_URL` y
      `SUPABASE_ANON_KEY`. Los workflows las inyectan al compilar con
      `scripts/inject-config.mjs` sin tocar el código.
-6. **Probar**: abre el juego, pestaña *Partida → Iniciar sesión con
-   Google*. Al volver, la partida se sincroniza; repite en el otro
+6. **Probar**: abre el juego, *⚙️ Ajustes → Iniciar sesión con Google*. Al volver, la partida se sincroniza; repite en el otro
    dispositivo con la misma cuenta.
 
 ### Cómo sincroniza
@@ -202,9 +221,10 @@ node tests/game-logic.test.js   # o: npm test
 for f in js/*.js sw.js scripts/*.mjs; do node --check "$f"; done
 ```
 
-Cubren compras, costes crecientes, mejoras, ganancias offline,
-prestigio, logros/frases, exportar/importar código, resolución de
-conflictos de sincronización y formato de números.
+Cubren recogida/mochila/publicación, herramientas, mejoras, bots,
+zonas/llaves/bonus, nueva temporada, ganancias offline de los bots,
+migración de la partida v1 a v2, logros/frases, exportar/importar
+código, resolución de conflictos de sincronización y formato.
 
 ## Seguridad y repo público
 

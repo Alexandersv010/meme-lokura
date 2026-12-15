@@ -1,5 +1,16 @@
 /*
- * Meme lokura — lógica pura del juego (sin DOM ni almacenamiento).
+ * Meme lokura — lógica pura del juego v0.2.0 (sin DOM ni almacenamiento).
+ *
+ * Incremental «simulador de tarea física»: recoger memes en campos,
+ * llevarlos en la mochila a La Redacción y publicarlos por risas;
+ * herramientas con radio creciente, bots ayudantes, zonas que se
+ * desbloquean con llaves virales y bonus permanentes al limpiarlas.
+ *
+ * Guardado v2 con migración suave desde la partida v1 (clicker):
+ * sanitizeState() acepta ambos formatos — lo usan el guardado local,
+ * el código exportable y la sincronización con Supabase, así que una
+ * partida antigua (local o en la nube) se convierte sin perder el login.
+ *
  * Se puede cargar en el navegador (window.MemeLokuraLogic) y en Node
  * (module.exports) para las pruebas de tests/game-logic.test.js.
  */
@@ -13,43 +24,59 @@
 })(typeof self !== 'undefined' ? self : this, function (DATA) {
   'use strict';
 
-  const SAVE_VERSION = 1;
-  const COST_GROWTH = 1.15;
-  const PRESTIGE_DIVISOR = 250000; // risas de la partida para la 1.ª estrella viral
-  const PRESTIGE_BONUS_PER_POINT = 0.10; // +10 % por estrella viral
-  const BASE_OFFLINE = { efficiency: 0.5, capHours: 8 };
-  const CRIT_MULTIPLIER = 7;
+  const SAVE_VERSION = 2;
+  const STAR_BONUS = 0.10; // +10 % de valor por estrella viral (temporadas)
 
   function nowDefault() { return Date.now(); }
 
+  function emptyTaken(count) { return '0'.repeat(count); }
+
   function createInitialState(now) {
     const ts = typeof now === 'number' ? now : nowDefault();
-    const generators = {};
-    DATA.GENERATORS.forEach((g) => { generators[g.id] = 0; });
+    const zones = {};
+    DATA.ZONES.forEach((z, i) => {
+      zones[z.id] = {
+        unlocked: i === 0, // el Foro perdido empieza abierto
+        taken: emptyTaken(z.count), // bitset '0'/'1' por meme del campo
+        cleared: false,
+        keyAwarded: false
+      };
+    });
+    const upgrades = {};
+    DATA.UPGRADES.forEach((u) => { upgrades[u.id] = 0; });
+    const bots = {};
+    DATA.BOTS.forEach((b) => { bots[b.id] = 0; });
     return {
       version: SAVE_VERSION,
       risas: 0,
-      totalRun: 0,
       totalLifetime: 0,
-      clicks: 0,
-      generators,
-      upgrades: [],
-      achievements: [],
+      toolLevel: 0,
+      upgrades,
+      bots,
+      zones,
+      keys: 0,
+      stars: 0, // estrellas virales de temporadas anteriores
+      seasons: 0,
+      backpack: { count: 0, value: 0 },
+      player: { x: 0, y: 90 },
       phrases: ['inicio'],
-      prestigePoints: 0,
-      prestigeCount: 0,
+      achievements: [],
+      tutorialSeen: false,
       stats: {
         playSeconds: 0,
+        collected: 0,
+        published: 0,
+        trips: 0,
         goldenMemes: 0,
-        maxCombo: 0,
+        explosiveMemes: 0,
         startedAt: ts,
         lastSavedAt: ts
       },
       // Metadatos para sincronización entre plataformas (ver save-adapter.js).
       sync: {
-        revision: 0, // sube con cada guardado local con cambios
-        updatedAt: ts, // marca temporal del último cambio local (ms)
-        lastSyncedAt: 0, // última sincronización correcta con la nube (ms)
+        revision: 0,
+        updatedAt: ts,
+        lastSyncedAt: 0,
         deviceId: null
       }
     };
@@ -59,206 +86,412 @@
     const n = Number(value);
     return Number.isFinite(n) && n >= 0 ? n : (fallback || 0);
   }
+  function clampInt(value, min, max) {
+    return Math.min(max, Math.max(min, Math.floor(finiteNonNegative(value))));
+  }
 
-  /** Fusiona una partida guardada con los valores por defecto y sanea tipos. */
-  function sanitizeState(raw, now) {
-    const base = createInitialState(now);
-    if (!raw || typeof raw !== 'object') return base;
-    const state = base;
-    state.risas = finiteNonNegative(raw.risas);
-    state.totalRun = finiteNonNegative(raw.totalRun);
-    state.totalLifetime = Math.max(finiteNonNegative(raw.totalLifetime), state.totalRun);
-    state.clicks = Math.floor(finiteNonNegative(raw.clicks));
-    DATA.GENERATORS.forEach((g) => {
-      state.generators[g.id] = Math.floor(finiteNonNegative(raw.generators && raw.generators[g.id]));
-    });
-    const validIds = (list, defs) => Array.isArray(list)
-      ? list.filter((id) => defs.some((d) => d.id === id))
-      : [];
-    state.upgrades = validIds(raw.upgrades, DATA.UPGRADES);
-    state.achievements = validIds(raw.achievements, DATA.ACHIEVEMENTS);
-    state.phrases = Array.from(new Set(['inicio'].concat(validIds(raw.phrases, DATA.PHRASES))));
-    state.prestigePoints = Math.floor(finiteNonNegative(raw.prestigePoints));
-    state.prestigeCount = Math.floor(finiteNonNegative(raw.prestigeCount));
+  /**
+   * Conversión de la partida v1 (clicker) a v2: las risas y el
+   * prestigio se transforman en un empujón inicial razonable (sin
+   * romper la economía nueva), y se conservan frases/logros que sigan
+   * existiendo, el histórico de risas y los metadatos de sincronización.
+   */
+  function migrateV1(raw, now) {
+    const state = createInitialState(now);
+    const risas = finiteNonNegative(raw.risas);
+    const lifetime = finiteNonNegative(raw.totalLifetime);
+    const prestige = Math.floor(finiteNonNegative(raw.prestigePoints));
+    const bonus = Math.min(50000,
+      Math.floor(risas * 0.01) + prestige * 1000 + Math.floor(Math.sqrt(lifetime)));
+    state.risas = bonus;
+    state.totalLifetime = Math.max(lifetime, bonus);
+    state.stars = prestige;
+    state.seasons = Math.floor(finiteNonNegative(raw.prestigeCount));
     const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
     state.stats.playSeconds = finiteNonNegative(stats.playSeconds);
     state.stats.goldenMemes = Math.floor(finiteNonNegative(stats.goldenMemes));
-    state.stats.maxCombo = Math.floor(finiteNonNegative(stats.maxCombo));
     state.stats.startedAt = finiteNonNegative(stats.startedAt, state.stats.startedAt);
     state.stats.lastSavedAt = finiteNonNegative(stats.lastSavedAt, state.stats.lastSavedAt);
+    state.tutorialSeen = false; // el juego es nuevo: tutorial otra vez
+    return state;
+  }
+
+  /** Fusiona una partida guardada (v1 o v2) con los valores por defecto. */
+  function sanitizeState(raw, now) {
+    if (!raw || typeof raw !== 'object') return createInitialState(now);
+    const isV2 = raw.version >= 2 || (raw.zones && typeof raw.zones === 'object');
+    const state = isV2 ? createInitialState(now) : migrateV1(raw, now);
+
+    if (isV2) {
+      state.risas = finiteNonNegative(raw.risas);
+      state.totalLifetime = Math.max(finiteNonNegative(raw.totalLifetime), state.risas);
+      state.toolLevel = clampInt(raw.toolLevel, 0, DATA.TOOLS.length - 1);
+      DATA.UPGRADES.forEach((u) => {
+        state.upgrades[u.id] = clampInt(raw.upgrades && raw.upgrades[u.id], 0, u.maxLevel);
+      });
+      let botTotal = 0;
+      DATA.BOTS.forEach((b) => {
+        const n = clampInt(raw.bots && raw.bots[b.id], 0, DATA.MAX_BOTS);
+        state.bots[b.id] = Math.min(n, DATA.MAX_BOTS - botTotal);
+        botTotal += state.bots[b.id];
+      });
+      DATA.ZONES.forEach((z) => {
+        const saved = (raw.zones && raw.zones[z.id]) || {};
+        const zone = state.zones[z.id];
+        zone.unlocked = Boolean(saved.unlocked) || zone.unlocked;
+        if (typeof saved.taken === 'string') {
+          // Solo '0'/'1' y exactamente un carácter por meme del campo.
+          const clean = saved.taken.replace(/[^01]/g, '0');
+          zone.taken = (clean + emptyTaken(z.count)).slice(0, z.count);
+        }
+        zone.cleared = Boolean(saved.cleared) || zone.taken.indexOf('0') === -1;
+        if (zone.cleared) zone.taken = '1'.repeat(z.count);
+        zone.keyAwarded = Boolean(saved.keyAwarded) || zone.cleared;
+      });
+      state.keys = clampInt(raw.keys, 0, DATA.ZONES.length);
+      state.stars = clampInt(raw.stars, 0, 100000);
+      state.seasons = clampInt(raw.seasons, 0, 100000);
+      const bp = raw.backpack && typeof raw.backpack === 'object' ? raw.backpack : {};
+      state.backpack.count = clampInt(bp.count, 0, 100000);
+      state.backpack.value = finiteNonNegative(bp.value);
+      if (state.backpack.count === 0) state.backpack.value = 0;
+      const p = raw.player && typeof raw.player === 'object' ? raw.player : {};
+      const px = Number(p.x); const py = Number(p.y);
+      if (Number.isFinite(px) && Number.isFinite(py)) {
+        state.player.x = Math.min(DATA.WORLD.maxX, Math.max(DATA.WORLD.minX, px));
+        state.player.y = Math.min(DATA.WORLD.maxY, Math.max(DATA.WORLD.minY, py));
+      }
+      state.tutorialSeen = Boolean(raw.tutorialSeen);
+      const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
+      state.stats.playSeconds = finiteNonNegative(stats.playSeconds);
+      state.stats.collected = Math.floor(finiteNonNegative(stats.collected));
+      state.stats.published = Math.floor(finiteNonNegative(stats.published));
+      state.stats.trips = Math.floor(finiteNonNegative(stats.trips));
+      state.stats.goldenMemes = Math.floor(finiteNonNegative(stats.goldenMemes));
+      state.stats.explosiveMemes = Math.floor(finiteNonNegative(stats.explosiveMemes));
+      state.stats.startedAt = finiteNonNegative(stats.startedAt, state.stats.startedAt);
+      state.stats.lastSavedAt = finiteNonNegative(stats.lastSavedAt, state.stats.lastSavedAt);
+    }
+
+    const validIds = (list, defs) => Array.isArray(list)
+      ? list.filter((id) => defs.some((d) => d.id === id))
+      : [];
+    state.achievements = validIds(raw.achievements, DATA.ACHIEVEMENTS);
+    state.phrases = Array.from(new Set(['inicio'].concat(validIds(raw.phrases, DATA.PHRASES))));
+
     const sync = raw.sync && typeof raw.sync === 'object' ? raw.sync : {};
     state.sync.revision = Math.floor(finiteNonNegative(sync.revision));
     state.sync.updatedAt = finiteNonNegative(sync.updatedAt, state.sync.updatedAt);
     state.sync.lastSyncedAt = finiteNonNegative(sync.lastSyncedAt);
     state.sync.deviceId = typeof sync.deviceId === 'string' ? sync.deviceId.slice(0, 64) : null;
+    state.version = SAVE_VERSION;
     return state;
   }
 
-  function ownedUpgrades(state) {
-    return DATA.UPGRADES.filter((u) => state.upgrades.indexOf(u.id) !== -1);
-  }
+  // ---------- Zonas ----------
+  function zoneDef(zoneId) { return DATA.ZONES.find((z) => z.id === zoneId) || null; }
 
-  function prestigeMultiplier(state) {
-    return 1 + state.prestigePoints * PRESTIGE_BONUS_PER_POINT;
+  function zoneCollected(state, zoneId) {
+    const zone = state.zones[zoneId];
+    if (!zone) return 0;
+    let n = 0;
+    for (let i = 0; i < zone.taken.length; i += 1) if (zone.taken[i] === '1') n += 1;
+    return n;
   }
-
-  function globalMultiplier(state) {
-    let mult = prestigeMultiplier(state);
-    ownedUpgrades(state).forEach((u) => {
-      if (u.type === 'global') mult *= u.multiplier;
-    });
-    return mult;
+  function zoneRemaining(state, zoneId) {
+    const def = zoneDef(zoneId);
+    return def ? def.count - zoneCollected(state, zoneId) : 0;
   }
-
-  function generatorMultiplier(state, generatorId) {
-    let mult = 1;
-    ownedUpgrades(state).forEach((u) => {
-      if (u.type === 'generator' && u.target === generatorId) mult *= u.multiplier;
-    });
-    return mult;
-  }
-
-  function generatorCost(state, generatorId, amount) {
-    const def = DATA.GENERATORS.find((g) => g.id === generatorId);
-    if (!def) return Infinity;
-    const owned = state.generators[generatorId] || 0;
-    const qty = Math.max(1, Math.floor(amount || 1));
-    // Suma de la serie geométrica de costes crecientes.
-    const first = def.baseCost * Math.pow(COST_GROWTH, owned);
-    return Math.ceil(first * (Math.pow(COST_GROWTH, qty) - 1) / (COST_GROWTH - 1));
-  }
-
-  function maxAffordable(state, generatorId) {
-    let qty = 0;
-    while (qty < 1000 && generatorCost(state, generatorId, qty + 1) <= state.risas) qty += 1;
-    return qty;
-  }
-
-  function productionPerSecond(state) {
-    const global = globalMultiplier(state);
-    return DATA.GENERATORS.reduce((sum, def) => {
-      const count = state.generators[def.id] || 0;
-      return sum + count * def.baseProduction * generatorMultiplier(state, def.id) * global;
-    }, 0);
-  }
-
-  function generatorProduction(state, generatorId) {
-    const def = DATA.GENERATORS.find((g) => g.id === generatorId);
+  function zoneProgress(state, zoneId) {
+    const def = zoneDef(zoneId);
     if (!def) return 0;
-    const count = state.generators[generatorId] || 0;
-    return count * def.baseProduction * generatorMultiplier(state, generatorId) * globalMultiplier(state);
+    return zoneCollected(state, zoneId) / def.count;
+  }
+  function zonesCleared(state) {
+    return DATA.ZONES.filter((z) => state.zones[z.id].cleared).length;
+  }
+  function allZonesCleared(state) { return zonesCleared(state) === DATA.ZONES.length; }
+
+  /** Tipo de meme según su índice en el campo: normal | golden | explosive. */
+  function memeType(index) {
+    const s = DATA.SPECIALS;
+    if (index % s.goldenEvery === s.goldenOffset) return 'golden';
+    if (index % s.explosiveEvery === s.explosiveOffset) return 'explosive';
+    return 'normal';
   }
 
-  function clickValue(state) {
-    let value = 1;
-    ownedUpgrades(state).forEach((u) => {
-      if (u.type === 'click') value *= u.multiplier;
-    });
-    return value * globalMultiplier(state);
+  // ---------- Bonus derivados ----------
+  function clearedBonus(state, type) {
+    return DATA.ZONES.reduce((sum, z) =>
+      sum + (state.zones[z.id].cleared && z.bonus.type === type ? z.bonus.amount : 0), 0);
+  }
+  function valueMultiplier(state) {
+    return (1 + clearedBonus(state, 'value')) *
+      Math.pow(1.2, state.upgrades.value || 0) *
+      (1 + state.stars * STAR_BONUS);
+  }
+  function backpackCapacity(state) {
+    return DATA.BASE.backpackCapacity +
+      (state.upgrades.backpack || 0) * 10 +
+      clearedBonus(state, 'backpack');
+  }
+  function playerSpeed(state) {
+    return DATA.BASE.playerSpeed *
+      Math.pow(1.12, state.upgrades.speed || 0) *
+      (1 + clearedBonus(state, 'speed')) *
+      currentTool(state).speedMult;
+  }
+  function memeValue(state, zoneId, type) {
+    const def = zoneDef(zoneId);
+    if (!def) return 0;
+    const base = def.value * valueMultiplier(state);
+    return type === 'golden' ? base * DATA.SPECIALS.goldenMultiplier : base;
   }
 
-  function critChance(state) {
-    let chance = 0;
-    ownedUpgrades(state).forEach((u) => {
-      if (u.type === 'crit') chance += u.value;
-    });
-    return Math.min(0.5, chance);
+  // ---------- Herramientas y mejoras ----------
+  function currentTool(state) { return DATA.TOOLS[state.toolLevel] || DATA.TOOLS[0]; }
+  function nextTool(state) { return DATA.TOOLS[state.toolLevel + 1] || null; }
+  function buyTool(state) {
+    const next = nextTool(state);
+    if (!next) return { ok: false, reason: 'max' };
+    if (state.risas < next.cost) return { ok: false, cost: next.cost };
+    state.risas -= next.cost;
+    state.toolLevel += 1;
+    return { ok: true, cost: next.cost, tool: next };
   }
 
-  function offlineSettings(state) {
-    let settings = { efficiency: BASE_OFFLINE.efficiency, capHours: BASE_OFFLINE.capHours };
-    ownedUpgrades(state).forEach((u) => {
-      if (u.type === 'offline') {
-        settings = {
-          efficiency: Math.max(settings.efficiency, u.value.efficiency),
-          capHours: Math.max(settings.capHours, u.value.capHours)
-        };
-      }
-    });
-    return settings;
+  function upgradeCost(state, upgradeId) {
+    const def = DATA.UPGRADES.find((u) => u.id === upgradeId);
+    if (!def) return Infinity;
+    const level = state.upgrades[upgradeId] || 0;
+    if (level >= def.maxLevel) return Infinity;
+    return Math.ceil(def.baseCost * Math.pow(def.growth, level));
+  }
+  function buyUpgrade(state, upgradeId) {
+    const def = DATA.UPGRADES.find((u) => u.id === upgradeId);
+    if (!def) return { ok: false };
+    const cost = upgradeCost(state, upgradeId);
+    if (!Number.isFinite(cost)) return { ok: false, reason: 'max' };
+    if (state.risas < cost) return { ok: false, cost };
+    state.risas -= cost;
+    state.upgrades[upgradeId] = (state.upgrades[upgradeId] || 0) + 1;
+    return { ok: true, cost, level: state.upgrades[upgradeId] };
   }
 
+  // ---------- Bots ----------
+  function botsTotal(state) {
+    return DATA.BOTS.reduce((sum, b) => sum + (state.bots[b.id] || 0), 0);
+  }
+  function botCost(state, botId) {
+    const def = DATA.BOTS.find((b) => b.id === botId);
+    if (!def) return Infinity;
+    return Math.ceil(def.baseCost * Math.pow(def.growth, state.bots[botId] || 0));
+  }
+  function buyBot(state, botId) {
+    const def = DATA.BOTS.find((b) => b.id === botId);
+    if (!def) return { ok: false };
+    if (botsTotal(state) >= DATA.MAX_BOTS) return { ok: false, reason: 'max' };
+    const cost = botCost(state, botId);
+    if (state.risas < cost) return { ok: false, cost };
+    state.risas -= cost;
+    state.bots[botId] = (state.bots[botId] || 0) + 1;
+    return { ok: true, cost, count: state.bots[botId] };
+  }
+  function botStats(state, botId) {
+    const def = DATA.BOTS.find((b) => b.id === botId);
+    if (!def) return null;
+    return {
+      speed: def.speed * Math.pow(1.15, state.upgrades.botSpeed || 0) *
+        (1 + clearedBonus(state, 'speed')),
+      capacity: def.capacity + (state.upgrades.botCapacity || 0) * 4,
+      radius: def.radius
+    };
+  }
+
+  // ---------- Recoger, publicar, desbloquear ----------
   function addRisas(state, amount) {
     const value = finiteNonNegative(amount);
     state.risas += value;
-    state.totalRun += value;
     state.totalLifetime += value;
     return value;
   }
 
-  function applyTick(state, seconds, frenzyMultiplier) {
-    const secs = finiteNonNegative(seconds);
-    const mult = finiteNonNegative(frenzyMultiplier, 1) || 1;
-    return addRisas(state, productionPerSecond(state) * secs * mult);
+  /**
+   * Marca un meme como recogido. Con `intoBackpack` lo mete en la
+   * mochila del jugador (si cabe); sin él, lo recoge un bot y el
+   * llamador suma el valor a su carga.
+   * Devuelve { ok, value, type, clearedNow, keyEarned } o { ok:false }.
+   */
+  function collectMemeInternal(state, zoneId, index, intoBackpack) {
+    const def = zoneDef(zoneId);
+    const zone = state.zones[zoneId];
+    if (!def || !zone || !zone.unlocked) return { ok: false };
+    if (index < 0 || index >= def.count || zone.taken[index] === '1') return { ok: false };
+    if (intoBackpack && state.backpack.count >= backpackCapacity(state)) {
+      return { ok: false, reason: 'full' };
+    }
+    zone.taken = zone.taken.slice(0, index) + '1' + zone.taken.slice(index + 1);
+    const type = memeType(index);
+    const value = memeValue(state, zoneId, type);
+    if (intoBackpack) {
+      state.backpack.count += 1;
+      state.backpack.value += value;
+    }
+    state.stats.collected += 1;
+    if (type === 'golden') state.stats.goldenMemes += 1;
+    if (type === 'explosive') state.stats.explosiveMemes += 1;
+    let clearedNow = false;
+    let keyEarned = false;
+    if (!zone.cleared && zone.taken.indexOf('0') === -1) {
+      zone.cleared = true;
+      clearedNow = true;
+      if (!zone.keyAwarded) {
+        zone.keyAwarded = true;
+        state.keys += 1;
+        keyEarned = true;
+      }
+    }
+    return { ok: true, value, type, clearedNow, keyEarned };
+  }
+  function collectMeme(state, zoneId, index) {
+    return collectMemeInternal(state, zoneId, index, true);
+  }
+  function collectMemeForBot(state, zoneId, index) {
+    return collectMemeInternal(state, zoneId, index, false);
+  }
+
+  /** Publica la mochila en La Redacción: convierte memes en risas. */
+  function publishBackpack(state) {
+    if (state.backpack.count <= 0) return { ok: false, gained: 0, count: 0 };
+    const gained = state.backpack.value;
+    const count = state.backpack.count;
+    addRisas(state, gained);
+    state.stats.published += count;
+    state.stats.trips += 1;
+    state.backpack.count = 0;
+    state.backpack.value = 0;
+    return { ok: true, gained, count };
+  }
+
+  /** Un bot publica su carga (no cuenta como viaje del jugador). */
+  function publishBotCargo(state, count, value) {
+    if (count <= 0) return 0;
+    addRisas(state, value);
+    state.stats.published += count;
+    return value;
+  }
+
+  function unlockZone(state, zoneId) {
+    const zone = state.zones[zoneId];
+    if (!zone || zone.unlocked) return { ok: false };
+    if (state.keys < 1) return { ok: false, reason: 'no-key' };
+    state.keys -= 1;
+    zone.unlocked = true;
+    return { ok: true, zone: zoneDef(zoneId) };
   }
 
   /**
-   * Ganancias sin conexión desde stats.lastSavedAt, con eficiencia y tope.
-   * Devuelve { gained, secondsAway, cappedSeconds } y actualiza lastSavedAt.
+   * Nueva temporada: los campos se vuelven a llenar y las zonas se
+   * cierran (salvo la primera), a cambio de una estrella viral
+   * permanente. Conserva herramienta, mejoras, bots, frases y logros.
+   */
+  function newSeason(state) {
+    if (!allZonesCleared(state)) return { ok: false };
+    state.stars += 1;
+    state.seasons += 1;
+    state.keys = 0;
+    state.backpack.count = 0;
+    state.backpack.value = 0;
+    DATA.ZONES.forEach((z, i) => {
+      state.zones[z.id] = {
+        unlocked: i === 0,
+        taken: emptyTaken(z.count),
+        cleared: false,
+        keyAwarded: false
+      };
+    });
+    return { ok: true, stars: state.stars };
+  }
+
+  // ---------- Ganancias offline de los bots ----------
+  /**
+   * Estima cuántos memes publicarían los bots sin conexión y los
+   * retira de verdad de los campos desbloqueados (sin duplicar),
+   * al 50 % de eficiencia y con tope de 8 h.
    */
   function applyOfflineEarnings(state, now) {
     const ts = typeof now === 'number' ? now : nowDefault();
     const lastSaved = typeof state.stats.lastSavedAt === 'number'
       ? state.stats.lastSavedAt : ts;
-    const awayMs = Math.max(0, ts - lastSaved);
-    const secondsAway = awayMs / 1000;
-    const settings = offlineSettings(state);
-    const cappedSeconds = Math.min(secondsAway, settings.capHours * 3600);
-    const gained = productionPerSecond(state) * cappedSeconds * settings.efficiency;
-    if (gained > 0) addRisas(state, gained);
+    const secondsAway = Math.max(0, (ts - lastSaved) / 1000);
+    const cappedSeconds = Math.min(secondsAway, DATA.BASE.offlineCapHours * 3600);
     state.stats.lastSavedAt = ts;
-    return { gained, secondsAway, cappedSeconds, capHours: settings.capHours, efficiency: settings.efficiency };
-  }
+    const empty = { gained: 0, memes: 0, secondsAway, cappedSeconds };
+    if (cappedSeconds < 60 || botsTotal(state) === 0) return empty;
 
-  function buyGenerator(state, generatorId, amount) {
-    const qty = Math.max(1, Math.floor(amount || 1));
-    const cost = generatorCost(state, generatorId, qty);
-    if (!Number.isFinite(cost) || state.risas < cost) return { ok: false, cost };
-    state.risas -= cost;
-    state.generators[generatorId] = (state.generators[generatorId] || 0) + qty;
-    return { ok: true, cost, quantity: qty };
-  }
+    const openZones = DATA.ZONES.filter((z) => state.zones[z.id].unlocked &&
+      zoneRemaining(state, z.id) > 0);
+    if (!openZones.length) return empty;
+    const avgValue = openZones.reduce((s, z) => s + memeValue(state, z.id, 'normal'), 0) /
+      openZones.length;
+    const avgDistance = 950; // hub ↔ centro de un campo, aprox.
+    let memesPerSecond = 0;
+    DATA.BOTS.forEach((b) => {
+      const n = state.bots[b.id] || 0;
+      if (!n) return;
+      const stats = botStats(state, b.id);
+      const tripSeconds = (2 * avgDistance) / stats.speed + stats.capacity * 0.6;
+      memesPerSecond += n * stats.capacity / tripSeconds;
+    });
+    let budget = Math.floor(memesPerSecond * cappedSeconds * DATA.BASE.offlineEfficiency);
+    if (budget <= 0) return empty;
 
-  function requirementMet(state, req) {
-    if (!req) return true;
-    switch (req.type) {
-      case 'clicks': return state.clicks >= req.count;
-      case 'generator': return (state.generators[req.id] || 0) >= req.count;
-      case 'totalLifetime': return state.totalLifetime >= req.count;
-      case 'prestigeCount': return state.prestigeCount >= req.count;
-      default: return false;
+    // Retira memes reales de los campos (los de menor valor primero,
+    // como harían los bots empezando por lo más cercano).
+    let memes = 0;
+    let gained = 0;
+    const sorted = openZones.slice().sort((a, b) => a.value - b.value);
+    for (const def of sorted) {
+      if (budget <= 0) break;
+      const zone = state.zones[def.id];
+      const taken = zone.taken.split('');
+      for (let i = 0; i < taken.length && budget > 0; i += 1) {
+        if (taken[i] === '0') {
+          taken[i] = '1';
+          budget -= 1;
+          memes += 1;
+          gained += memeValue(state, def.id, memeType(i));
+          if (memeType(i) === 'golden') state.stats.goldenMemes += 1;
+        }
+      }
+      zone.taken = taken.join('');
+      if (!zone.cleared && zone.taken.indexOf('0') === -1) {
+        zone.cleared = true;
+        if (!zone.keyAwarded) { zone.keyAwarded = true; state.keys += 1; }
+      }
     }
+    if (memes > 0) {
+      addRisas(state, gained);
+      state.stats.collected += memes;
+      state.stats.published += memes;
+    }
+    return { gained, memes, secondsAway, cappedSeconds, avgValue };
   }
 
-  function availableUpgrades(state) {
-    return DATA.UPGRADES.filter((u) =>
-      state.upgrades.indexOf(u.id) === -1 && requirementMet(state, u.req));
-  }
-
-  function buyUpgrade(state, upgradeId) {
-    const def = DATA.UPGRADES.find((u) => u.id === upgradeId);
-    if (!def || state.upgrades.indexOf(upgradeId) !== -1) return { ok: false };
-    if (!requirementMet(state, def.req) || state.risas < def.cost) return { ok: false, cost: def.cost };
-    state.risas -= def.cost;
-    state.upgrades.push(upgradeId);
-    return { ok: true, cost: def.cost };
-  }
-
+  // ---------- Logros y frases ----------
   function metricValue(state, metric) {
     switch (metric) {
-      case 'clicks': return state.clicks;
+      case 'collected': return state.stats.collected;
+      case 'published': return state.stats.published;
       case 'totalLifetime': return state.totalLifetime;
-      case 'risas': return state.risas;
-      case 'prestigeCount': return state.prestigeCount;
+      case 'zonesCleared': return zonesCleared(state);
       case 'goldenMemes': return state.stats.goldenMemes;
-      case 'maxCombo': return state.stats.maxCombo;
-      case 'generatorsTotal':
-        return DATA.GENERATORS.reduce((sum, g) => sum + (state.generators[g.id] || 0), 0);
+      case 'explosiveMemes': return state.stats.explosiveMemes;
+      case 'botsTotal': return botsTotal(state);
+      case 'seasons': return state.seasons;
       default: return 0;
     }
   }
-
-  /** Desbloquea logros y frases nuevos. Devuelve { achievements, phrases } recién desbloqueados. */
   function checkUnlocks(state) {
     const newAchievements = [];
     DATA.ACHIEVEMENTS.forEach((a) => {
@@ -277,34 +510,8 @@
     return { achievements: newAchievements, phrases: newPhrases };
   }
 
-  function prestigeGain(state) {
-    return Math.floor(Math.sqrt(state.totalRun / PRESTIGE_DIVISOR));
-  }
-
-  function nextPrestigeAt(state) {
-    const gain = prestigeGain(state);
-    return Math.pow(gain + 1, 2) * PRESTIGE_DIVISOR;
-  }
-
-  /**
-   * Prestigio: reinicia risas, generadores y mejoras de la partida;
-   * conserva logros, frases, estadísticas y estrellas virales.
-   */
-  function doPrestige(state, now) {
-    const gain = prestigeGain(state);
-    if (gain < 1) return { ok: false, gain: 0 };
-    state.prestigePoints += gain;
-    state.prestigeCount += 1;
-    state.risas = 0;
-    state.totalRun = 0;
-    DATA.GENERATORS.forEach((g) => { state.generators[g.id] = 0; });
-    state.upgrades = [];
-    state.stats.lastSavedAt = typeof now === 'number' ? now : nowDefault();
-    return { ok: true, gain };
-  }
-
+  // ---------- Formato ----------
   const SUFFIXES = ['', ' mil', ' M', ' mil M', ' B', ' mil B', ' T', ' mil T', ' Qa', ' Qi'];
-
   function formatNumber(value) {
     const n = Number(value) || 0;
     if (!Number.isFinite(n)) return '∞';
@@ -320,7 +527,6 @@
     const text = scaled >= 100 ? scaled.toFixed(0) : scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2);
     return sign + text.replace('.', ',') + SUFFIXES[tier];
   }
-
   function formatDuration(totalSeconds) {
     const secs = Math.max(0, Math.floor(totalSeconds || 0));
     const h = Math.floor(secs / 3600);
@@ -333,32 +539,39 @@
 
   return {
     SAVE_VERSION,
-    COST_GROWTH,
-    PRESTIGE_DIVISOR,
-    PRESTIGE_BONUS_PER_POINT,
-    CRIT_MULTIPLIER,
+    STAR_BONUS,
     createInitialState,
     sanitizeState,
-    generatorCost,
-    maxAffordable,
-    productionPerSecond,
-    generatorProduction,
-    clickValue,
-    critChance,
-    offlineSettings,
-    addRisas,
-    applyTick,
-    applyOfflineEarnings,
-    buyGenerator,
-    requirementMet,
-    availableUpgrades,
+    zoneDef,
+    zoneCollected,
+    zoneRemaining,
+    zoneProgress,
+    zonesCleared,
+    allZonesCleared,
+    memeType,
+    valueMultiplier,
+    backpackCapacity,
+    playerSpeed,
+    memeValue,
+    currentTool,
+    nextTool,
+    buyTool,
+    upgradeCost,
     buyUpgrade,
+    botsTotal,
+    botCost,
+    buyBot,
+    botStats,
+    addRisas,
+    collectMeme,
+    collectMemeForBot,
+    publishBackpack,
+    publishBotCargo,
+    unlockZone,
+    newSeason,
+    applyOfflineEarnings,
     metricValue,
     checkUnlocks,
-    prestigeGain,
-    nextPrestigeAt,
-    prestigeMultiplier,
-    doPrestige,
     formatNumber,
     formatDuration
   };

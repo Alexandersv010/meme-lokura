@@ -1,7 +1,11 @@
 /*
- * Meme lokura — datos del juego.
- * Todo el contenido (nombres, frases y descripciones) es original.
- * Este archivo no depende del DOM para poder probarse con Node.
+ * Meme lokura — datos del juego (v0.2.0).
+ *
+ * Incremental «simulador de tarea física»: un mundo cenital con un hub
+ * central («La Redacción») y campos llenos de memes que hay que recoger
+ * a mano (o con bots), llevar en la mochila y publicar en el hub a
+ * cambio de risas. Todo el contenido es original y este archivo no
+ * depende del DOM, para poder probarse con Node.
  */
 (function (root, factory) {
   const data = factory();
@@ -10,81 +14,128 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const GENERATORS = [
-    { id: 'amigo', icon: '😄', name: 'Amigo gracioso', description: 'Siempre tiene una respuesta absurda preparada.', baseCost: 15, baseProduction: 0.1 },
-    { id: 'grupo', icon: '💬', name: 'Grupo de chat', description: 'Veinte personas, cero contexto, risas constantes.', baseCost: 100, baseProduction: 1 },
-    { id: 'pagina', icon: '🖼️', name: 'Página de memes', description: 'Publica antes de que amanezca y aun así llega tarde al trend.', baseCost: 1100, baseProduction: 8 },
-    { id: 'streamer', icon: '🎙️', name: 'Streamer nocturno', description: 'Su chat convierte cualquier silencio en un meme.', baseCost: 12000, baseProduction: 47 },
-    { id: 'agencia', icon: '🚀', name: 'Agencia viral', description: 'Profesionales del «esto va a explotar, confía».', baseCost: 130000, baseProduction: 260 },
-    { id: 'algoritmo', icon: '🧲', name: 'Algoritmo aliado', description: 'Empuja tus frases justo a quien necesitaba reírse.', baseCost: 1400000, baseProduction: 1400 },
-    { id: 'granja', icon: '🤖', name: 'Granja de bots simpáticos', description: 'Comparten memes y también dan los buenos días.', baseCost: 20000000, baseProduction: 7800 },
-    { id: 'multiverso', icon: '🌌', name: 'Multiverso meme', description: 'En algún universo, tu frase ya es un clásico.', baseCost: 330000000, baseProduction: 44000 },
-    { id: 'ia', icon: '🧠', name: 'IA caótica', description: 'Entiende el humor humano… más o menos.', baseCost: 5100000000, baseProduction: 260000 },
-    { id: 'fabrica', icon: '🏭', name: 'Fábrica de tendencias', description: 'Produce modas antes de que existan.', baseCost: 75000000000, baseProduction: 1600000 }
+  // Mundo en coordenadas de juego (píxeles lógicos). El hub está en el
+  // origen y las zonas ocupan los cuatro cuadrantes, unidas por pasillos
+  // en cruz. `count` = memes del campo; `value` = risas base por meme.
+  const HUB = { name: 'La Redacción', x: 0, y: 0, radius: 230, publishRadius: 250 };
+  const WORLD = { minX: -1620, maxX: 1620, minY: -1240, maxY: 1240 };
+
+  const ZONES = [
+    {
+      id: 'foro', icon: '🕸️', name: 'Foro perdido',
+      description: 'Hilos de 2009 que nadie cerró. Memes fosilizados, pero valen.',
+      x: -1520, y: -1140, w: 1120, h: 800, count: 300, value: 1, seed: 1337,
+      hue: 265, bonus: { type: 'value', amount: 0.25, text: '+25 % de valor por meme' }
+    },
+    {
+      id: 'whatsapp', icon: '💬', name: 'Grupo de WhatsApp',
+      description: '4.812 mensajes sin leer y tu tía reenviando cadenas.',
+      x: 400, y: -1140, w: 1120, h: 800, count: 420, value: 4, seed: 4242,
+      hue: 145, bonus: { type: 'backpack', amount: 20, text: '+20 de capacidad de mochila' }
+    },
+    {
+      id: 'parati', icon: '📱', name: 'Para Ti',
+      description: 'El algoritmo te conoce mejor que tu madre. Scroll infinito.',
+      x: -1520, y: 340, w: 1120, h: 800, count: 540, value: 12, seed: 777,
+      hue: 330, bonus: { type: 'speed', amount: 0.15, text: '+15 % de velocidad (tú y tus bots)' }
+    },
+    {
+      id: 'directo', icon: '🔴', name: 'Directo infinito',
+      description: 'Lleva 19 días en directo. El chat es puro meme concentrado.',
+      x: 400, y: 340, w: 1120, h: 800, count: 680, value: 35, seed: 9001,
+      hue: 15, bonus: { type: 'value', amount: 0.5, text: '+50 % de valor por meme' }
+    }
   ];
 
-  // type: click | generator | global | crit | offline
-  // req.type: clicks | generator | totalLifetime | prestigeCount
+  // Herramientas de recogida: se compran en orden en La Redacción.
+  // radius = radio de atracción/recogida; magnet = velocidad a la que
+  // los memes vuelan hacia ti; speedMult = penalización/bonus al moverte.
+  const TOOLS = [
+    { id: 'manos', icon: '👐', name: 'Manos desnudas', description: 'Uno a uno, como en 2007.', cost: 0, radius: 52, magnet: 420, speedMult: 1 },
+    { id: 'red', icon: '🥅', name: 'Red cazamemes', description: 'Barres el suelo y caen varios de golpe.', cost: 50, radius: 86, magnet: 520, speedMult: 1 },
+    { id: 'aspiradora', icon: '🌀', name: 'Aspiradora de memes', description: 'Succiona todo lo que huela a viral.', cost: 320, radius: 128, magnet: 680, speedMult: 0.97 },
+    { id: 'iman', icon: '🧲', name: 'Imán viral', description: 'Los memes vienen a ti. Ellos solos. Casi.', cost: 1600, radius: 182, magnet: 860, speedMult: 1 },
+    { id: 'onda', icon: '💥', name: 'Lanzamemes de onda expansiva', description: 'Cada paso es una pequeña explosión de risas.', cost: 6500, radius: 252, magnet: 1100, speedMult: 1.03 },
+    { id: 'agujero', icon: '🕳️', name: 'Agujero negro viral', description: 'Nada escapa. Ni el meme de tu primo.', cost: 22000, radius: 340, magnet: 1400, speedMult: 1.06 }
+  ];
+
+  // Mejoras por niveles (comprables muchas veces en La Redacción).
   const UPGRADES = [
-    { id: 'dedo-rapido', icon: '👆', name: 'Dedo rápido', description: 'Tus clics valen el doble.', cost: 100, type: 'click', multiplier: 2, req: { type: 'clicks', count: 25 } },
-    { id: 'remate', icon: '🎤', name: 'Remate perfecto', description: 'Tus clics valen el doble otra vez.', cost: 2500, type: 'click', multiplier: 2, req: { type: 'clicks', count: 150 } },
-    { id: 'carcajada', icon: '🤣', name: 'Carcajada contagiosa', description: 'Tus clics valen el triple.', cost: 75000, type: 'click', multiplier: 3, req: { type: 'clicks', count: 600 } },
-    { id: 'amigos-fiesta', icon: '🎉', name: 'Fiesta de amigos', description: 'Los amigos graciosos producen el doble.', cost: 1000, type: 'generator', target: 'amigo', multiplier: 2, req: { type: 'generator', id: 'amigo', count: 10 } },
-    { id: 'grupo-activo', icon: '🔥', name: 'Grupo en llamas', description: 'Los grupos de chat producen el doble.', cost: 8000, type: 'generator', target: 'grupo', multiplier: 2, req: { type: 'generator', id: 'grupo', count: 10 } },
-    { id: 'portada', icon: '📌', name: 'Siempre en portada', description: 'Las páginas de memes producen el doble.', cost: 60000, type: 'generator', target: 'pagina', multiplier: 2, req: { type: 'generator', id: 'pagina', count: 10 } },
-    { id: 'clip-viral', icon: '✂️', name: 'Clip viral', description: 'Los streamers nocturnos producen el doble.', cost: 600000, type: 'generator', target: 'streamer', multiplier: 2, req: { type: 'generator', id: 'streamer', count: 10 } },
-    { id: 'campana', icon: '📣', name: 'Campaña imposible', description: 'Las agencias virales producen el doble.', cost: 6000000, type: 'generator', target: 'agencia', multiplier: 2, req: { type: 'generator', id: 'agencia', count: 10 } },
-    { id: 'recomendado', icon: '⭐', name: 'Recomendado para ti', description: 'Los algoritmos aliados producen el doble.', cost: 70000000, type: 'generator', target: 'algoritmo', multiplier: 2, req: { type: 'generator', id: 'algoritmo', count: 10 } },
-    { id: 'suerte', icon: '🍀', name: 'Golpe de suerte', description: '+5 % de probabilidad de clic crítico (×7).', cost: 20000, type: 'crit', value: 0.05, req: { type: 'totalLifetime', count: 50000 } },
-    { id: 'suerte-maxima', icon: '🌈', name: 'Suerte máxima', description: '+7 % más de probabilidad de clic crítico (×7).', cost: 5000000, type: 'crit', value: 0.07, req: { type: 'totalLifetime', count: 10000000 } },
-    { id: 'mientras-duermes', icon: '🌙', name: 'Mientras duermes', description: 'Ganancias sin conexión al 75 % y hasta 12 horas.', cost: 50000, type: 'offline', value: { efficiency: 0.75, capHours: 12 }, req: { type: 'totalLifetime', count: 100000 } },
-    { id: 'nunca-duerme', icon: '🦉', name: 'Internet nunca duerme', description: 'Ganancias sin conexión al 100 % y hasta 24 horas.', cost: 25000000, type: 'offline', value: { efficiency: 1, capHours: 24 }, req: { type: 'totalLifetime', count: 50000000 } },
-    { id: 'fenomeno', icon: '🌍', name: 'Fenómeno global', description: 'Toda la producción aumenta un 50 %.', cost: 1000000, type: 'global', multiplier: 1.5, req: { type: 'totalLifetime', count: 2000000 } },
-    { id: 'leyenda', icon: '👑', name: 'Leyenda de internet', description: 'Toda la producción se duplica.', cost: 500000000, type: 'global', multiplier: 2, req: { type: 'totalLifetime', count: 1000000000 } },
-    { id: 'segunda-temporada', icon: '🔁', name: 'Segunda temporada', description: 'Toda la producción aumenta un 50 % tras prestigiar.', cost: 100000, type: 'global', multiplier: 1.5, req: { type: 'prestigeCount', count: 1 } }
+    { id: 'backpack', icon: '🎒', name: 'Mochila más grande', description: '+10 memes de capacidad por nivel.', baseCost: 40, growth: 1.62, maxLevel: 30 },
+    { id: 'speed', icon: '👟', name: 'Zapatillas turbo', description: '+12 % de velocidad al moverte por nivel.', baseCost: 60, growth: 1.85, maxLevel: 10 },
+    { id: 'value', icon: '📈', name: 'Titulares clickbait', description: '+20 % de risas por meme publicado, por nivel.', baseCost: 70, growth: 1.78, maxLevel: 20 },
+    { id: 'botSpeed', icon: '⚙️', name: 'Motores de bot', description: '+15 % de velocidad de tus bots por nivel.', baseCost: 250, growth: 1.9, maxLevel: 10 },
+    { id: 'botCapacity', icon: '📦', name: 'Cajas reforzadas', description: '+4 de capacidad para cada bot, por nivel.', baseCost: 250, growth: 1.9, maxLevel: 15 }
   ];
 
-  // metric: clicks | totalLifetime | generatorsTotal | prestigeCount | goldenMemes | maxCombo | risas
+  // Bots ayudantes: recogen memes en las zonas desbloqueadas y los
+  // llevan a La Redacción automáticamente.
+  const BOTS = [
+    {
+      id: 'recogedor', icon: '🤖', name: 'Bot recogedor',
+      description: 'Rueda, recoge, vuelve. Sin quejarse (casi).',
+      baseCost: 300, growth: 1.38, speed: 165, capacity: 8, radius: 46
+    },
+    {
+      id: 'dron', icon: '🛸', name: 'Dron viral',
+      description: 'Vuela sobre el caos y se lleva los mejores memes.',
+      baseCost: 2800, growth: 1.42, speed: 285, capacity: 22, radius: 76
+    }
+  ];
+  const MAX_BOTS = 40;
+
+  const BASE = {
+    backpackCapacity: 12,
+    playerSpeed: 245, // px/s
+    offlineEfficiency: 0.5,
+    offlineCapHours: 8
+  };
+
+  // Memes especiales deterministas dentro de cada campo.
+  const SPECIALS = {
+    goldenEvery: 173, goldenOffset: 42, goldenMultiplier: 50,
+    explosiveEvery: 67, explosiveOffset: 13, explosiveRadius: 190
+  };
+
+  // metric: collected | published | totalLifetime | zonesCleared |
+  //         goldenMemes | explosiveMemes | botsTotal | seasons
   const ACHIEVEMENTS = [
-    { id: 'primer-clic', icon: '👆', name: 'Primer clic', description: 'Haz clic 1 vez.', metric: 'clicks', threshold: 1 },
-    { id: 'cien-clics', icon: '💯', name: 'Dedo entrenado', description: 'Haz clic 100 veces.', metric: 'clicks', threshold: 100 },
-    { id: 'mil-clics', icon: '🏋️', name: 'Atleta del clic', description: 'Haz clic 1.000 veces.', metric: 'clicks', threshold: 1000 },
-    { id: 'mil-risas', icon: '😂', name: 'Mil risas', description: 'Consigue 1.000 risas en total.', metric: 'totalLifetime', threshold: 1000 },
-    { id: 'cien-mil-risas', icon: '🤣', name: 'Barrio entero riendo', description: 'Consigue 100.000 risas en total.', metric: 'totalLifetime', threshold: 100000 },
-    { id: 'diez-millones', icon: '🌆', name: 'Ciudad en carcajada', description: 'Consigue 10 millones de risas en total.', metric: 'totalLifetime', threshold: 10000000 },
-    { id: 'mil-millones', icon: '🌍', name: 'Planeta meme', description: 'Consigue 1.000 millones de risas en total.', metric: 'totalLifetime', threshold: 1000000000 },
-    { id: 'equipo', icon: '🧑‍🤝‍🧑', name: 'Equipo formado', description: 'Ten 10 generadores en total.', metric: 'generatorsTotal', threshold: 10 },
-    { id: 'imperio', icon: '🏰', name: 'Imperio del humor', description: 'Ten 100 generadores en total.', metric: 'generatorsTotal', threshold: 100 },
-    { id: 'combo', icon: '⚡', name: 'Combo loko', description: 'Alcanza un combo de 25 clics.', metric: 'maxCombo', threshold: 25 },
-    { id: 'dorado', icon: '🌟', name: '¡Era dorado!', description: 'Atrapa 1 meme dorado.', metric: 'goldenMemes', threshold: 1 },
-    { id: 'cazador', icon: '🎯', name: 'Cazador de dorados', description: 'Atrapa 10 memes dorados.', metric: 'goldenMemes', threshold: 10 },
-    { id: 'prestigio', icon: '🔁', name: 'Nueva temporada', description: 'Haz prestigio 1 vez.', metric: 'prestigeCount', threshold: 1 },
-    { id: 'rico', icon: '💰', name: 'Ahorrador de risas', description: 'Ten 1 millón de risas sin gastar.', metric: 'risas', threshold: 1000000 }
+    { id: 'primer-meme', icon: '😂', name: 'Primer meme', description: 'Recoge 1 meme.', metric: 'collected', threshold: 1 },
+    { id: 'cien-memes', icon: '🧺', name: 'Cosecha seria', description: 'Recoge 100 memes.', metric: 'collected', threshold: 100 },
+    { id: 'mil-memes', icon: '🚜', name: 'Segadora de memes', description: 'Recoge 1.000 memes.', metric: 'collected', threshold: 1000 },
+    { id: 'primera-publicacion', icon: '📰', name: '¡Publicado!', description: 'Publica memes en La Redacción por primera vez.', metric: 'published', threshold: 1 },
+    { id: 'mil-risas', icon: '🤣', name: 'Mil risas', description: 'Consigue 1.000 risas en total.', metric: 'totalLifetime', threshold: 1000 },
+    { id: 'cien-mil-risas', icon: '🌆', name: 'Ciudad en carcajada', description: 'Consigue 100.000 risas en total.', metric: 'totalLifetime', threshold: 100000 },
+    { id: 'primera-zona', icon: '🧹', name: 'Campo limpio', description: 'Limpia una zona al 100 %.', metric: 'zonesCleared', threshold: 1 },
+    { id: 'internet-limpio', icon: '✨', name: 'Internet impoluto', description: 'Limpia las 4 zonas al 100 %.', metric: 'zonesCleared', threshold: 4 },
+    { id: 'dorado', icon: '🌟', name: '¡Era dorado!', description: 'Recoge 1 meme dorado.', metric: 'goldenMemes', threshold: 1 },
+    { id: 'explosivo', icon: '🧨', name: 'Cadena de risas', description: 'Detona 1 meme explosivo.', metric: 'explosiveMemes', threshold: 1 },
+    { id: 'primer-bot', icon: '🤖', name: 'Ya no estás solo', description: 'Compra tu primer bot ayudante.', metric: 'botsTotal', threshold: 1 },
+    { id: 'ejercito-bot', icon: '🛸', name: 'Ejército simpático', description: 'Ten 10 bots trabajando.', metric: 'botsTotal', threshold: 10 },
+    { id: 'nueva-temporada', icon: '🔁', name: 'Nueva temporada', description: 'Reinicia los campos ganando una estrella viral.', metric: 'seasons', threshold: 1 }
   ];
 
-  // Frases desbloqueables: se coleccionan y pueden aparecer en el botón principal.
+  // Frases coleccionables: aparecen al recoger/publicar/limpiar hitos.
   const PHRASES = [
-    { id: 'inicio', text: '«Empiezo el lunes» — yo, desde 2019.', metric: 'clicks', threshold: 0 },
-    { id: 'cafe', text: 'Mi personalidad antes del café está en modo avión.', metric: 'clicks', threshold: 10 },
-    { id: 'grupo', text: 'Salí del grupo… mentalmente. Sigo dentro por los memes.', metric: 'totalLifetime', threshold: 500 },
-    { id: 'siesta', text: 'Dormir es mi cardio favorito.', metric: 'totalLifetime', threshold: 5000 },
-    { id: 'bateria', text: 'Con 1 % de batería y 100 % de confianza.', metric: 'totalLifetime', threshold: 50000 },
-    { id: 'plan', text: 'Tengo un plan. No es bueno, pero es un plan.', metric: 'totalLifetime', threshold: 500000 },
-    { id: 'adulting', text: 'Ser adulto es decir «qué caro está todo» en sitios distintos.', metric: 'totalLifetime', threshold: 5000000 },
-    { id: 'viral', text: 'No soy famoso, soy viral en un grupo de 12 personas.', metric: 'totalLifetime', threshold: 50000000 },
-    { id: 'leyenda', text: 'Mi meme sobrevivió a tres cambios de algoritmo.', metric: 'totalLifetime', threshold: 500000000 },
-    { id: 'prestigio', text: 'Nueva temporada, mismo protagonista, peores decisiones.', metric: 'prestigeCount', threshold: 1 },
+    { id: 'inicio', text: '«Empiezo el lunes» — yo, desde 2019.', metric: 'collected', threshold: 0 },
+    { id: 'cafe', text: 'Mi personalidad antes del café está en modo avión.', metric: 'collected', threshold: 25 },
+    { id: 'grupo', text: 'Salí del grupo… mentalmente. Sigo dentro por los memes.', metric: 'collected', threshold: 150 },
+    { id: 'siesta', text: 'Dormir es mi cardio favorito.', metric: 'published', threshold: 200 },
+    { id: 'bateria', text: 'Con 1 % de batería y 100 % de confianza.', metric: 'collected', threshold: 600 },
+    { id: 'plan', text: 'Tengo un plan. No es bueno, pero es un plan.', metric: 'totalLifetime', threshold: 5000 },
+    { id: 'adulting', text: 'Ser adulto es decir «qué caro está todo» en sitios distintos.', metric: 'collected', threshold: 1200 },
+    { id: 'viral', text: 'No soy famoso, soy viral en un grupo de 12 personas.', metric: 'zonesCleared', threshold: 1 },
+    { id: 'leyenda', text: 'Mi meme sobrevivió a tres cambios de algoritmo.', metric: 'zonesCleared', threshold: 2 },
     { id: 'dorado', text: 'Atrapé el meme dorado y no pienso soltarlo.', metric: 'goldenMemes', threshold: 1 },
-    { id: 'combo', text: 'Combo loko activado: nadie puede detenerme (salvo el sueño).', metric: 'maxCombo', threshold: 25 }
+    { id: 'explosivo', text: 'Exploté de risa. Literalmente. Hay testigos.', metric: 'explosiveMemes', threshold: 1 },
+    { id: 'temporada', text: 'Nueva temporada, mismo protagonista, peores decisiones.', metric: 'seasons', threshold: 1 }
   ];
 
-  // Frases cortas que aparecen al hacer clic (contenido original).
-  const CLICK_PHRASES = [
-    '¡Ja!', 'Eso ha dolido de risa', 'Captura de pantalla hecha', 'Compartido sin pensar',
-    'El grupo está llorando', 'Nuevo sticker desbloqueado', 'Esto va directo a favoritos',
-    'Risa nivel: vecino que golpea la pared', 'El algoritmo sonríe', 'Frase para camiseta',
-    'Guardado en «cosas que me representan»', 'Mi abuela también se ha reído'
-  ];
+  // Caras de los memes del campo (sprites dibujados en canvas).
+  const MEME_FACES = ['😂', '🤣', '😆', '🤪', '😹', '🙃', '😜', '🥴', '😏', '🤯'];
 
-  return { GENERATORS, UPGRADES, ACHIEVEMENTS, PHRASES, CLICK_PHRASES };
+  return {
+    HUB, WORLD, ZONES, TOOLS, UPGRADES, BOTS, MAX_BOTS, BASE, SPECIALS,
+    ACHIEVEMENTS, PHRASES, MEME_FACES
+  };
 });

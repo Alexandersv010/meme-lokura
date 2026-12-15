@@ -2,128 +2,67 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#1b1035">
-  <meta name="description" content="Meme lokura: videojuego incremental de memes y frases virales. Haz clic, automatiza las risas y conviértete en leyenda de internet.">
-  <title>Meme lokura — videojuego incremental</title>
+  <meta name="description" content="Meme lokura: incremental físico de memes y frases virales. Recoge memes por los campos de internet, publícalos en La Redacción y limpia cada zona.">
+  <title>Meme lokura — recoge, publica, limpia internet</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon.svg">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="icons/icon.svg" alt="" width="40" height="40">
-      <div>
-        <h1>Meme lokura</h1>
-        <p>El incremental de memes y frases virales</p>
-      </div>
+  <canvas id="game" aria-label="Mundo de Meme lokura. Muévete con WASD, flechas o arrastrando en pantalla."></canvas>
+
+  <header class="hud" aria-label="Resumen">
+    <div class="hud-left">
+      <span class="hud-pill" title="Risas">😂 <strong id="hud-risas">0</strong></span>
+      <span class="hud-pill" id="hud-backpack" title="Memes en la mochila">🎒 <strong id="hud-backpack-count">0/12</strong></span>
+      <span class="hud-pill" id="hud-keys" title="Llaves virales" hidden>🔑 <strong id="hud-keys-count">0</strong></span>
+      <span class="hud-pill" id="hud-stars" title="Estrellas virales" hidden>★ <strong id="hud-stars-count">0</strong></span>
     </div>
-    <div class="topbar-stats" aria-label="Resumen">
-      <span id="prestige-badge" class="badge" hidden>★ <strong id="prestige-points">0</strong> estrellas virales</span>
-      <span id="frenzy-badge" class="badge badge-frenzy" hidden>🔥 Frenesí ×3 · <strong id="frenzy-seconds">0</strong> s</span>
-    </div>
+    <div class="hud-zone" id="hud-zone" aria-live="polite"></div>
   </header>
 
-  <main class="layout">
-    <section class="stage card" aria-label="Zona de clic">
-      <div class="counter">
-        <div class="counter-value"><span id="risas-count">0</span> <span class="counter-unit">risas</span></div>
-        <div class="counter-sub">
-          <span id="pps">0 risas/s</span> · <span id="click-power">+1 por clic</span>
-        </div>
-        <div id="combo" class="combo" hidden>⚡ Combo ×<span id="combo-count">0</span> (<span id="combo-bonus">+0 %</span>)</div>
-      </div>
+  <p id="objective" class="objective" aria-live="polite"></p>
 
-      <div class="meme-wrap" id="meme-wrap">
-        <button id="meme-button" class="meme-button" type="button" aria-label="Crear un meme y ganar risas">
-          <span id="meme-face" class="meme-face" aria-hidden="true">🤣</span>
-          <span class="meme-cta">¡Crear meme!</span>
-        </button>
-        <div id="floaters" class="floaters" aria-hidden="true"></div>
-        <button id="golden-meme" class="golden-meme" type="button" hidden aria-label="Atrapar el meme dorado">🌟</button>
-      </div>
+  <nav class="dock" aria-label="Acciones">
+    <button type="button" id="btn-shop" class="dock-btn">🛒<span>Tienda</span></button>
+    <button type="button" id="btn-zones" class="dock-btn">🗺️<span>Zonas</span><span id="zones-dot" class="dot" hidden></span></button>
+    <button type="button" id="btn-collection" class="dock-btn">🏆<span>Colección</span></button>
+    <button type="button" id="btn-settings" class="dock-btn">⚙️<span>Ajustes</span></button>
+  </nav>
 
-      <p id="phrase" class="phrase" aria-live="polite"></p>
-      <p id="event-message" class="event-message" aria-live="polite"></p>
-    </section>
+  <div id="joystick" class="joystick" hidden aria-hidden="true">
+    <div id="joystick-knob" class="joystick-knob"></div>
+  </div>
 
-    <section class="panel card">
-      <nav class="tabs" role="tablist" aria-label="Secciones del juego">
-        <button type="button" role="tab" data-tab="generators" aria-selected="true">Generadores</button>
-        <button type="button" role="tab" data-tab="upgrades" aria-selected="false">Mejoras <span id="upgrades-dot" class="dot" hidden></span></button>
-        <button type="button" role="tab" data-tab="achievements" aria-selected="false">Logros</button>
-        <button type="button" role="tab" data-tab="phrases" aria-selected="false">Frases</button>
-        <button type="button" role="tab" data-tab="stats" aria-selected="false">Partida</button>
-      </nav>
+  <!-- Panel genérico: tienda / zonas / colección / ajustes -->
+  <section id="panel" class="panel" hidden aria-label="Panel">
+    <div class="panel-head">
+      <h2 id="panel-title"></h2>
+      <button type="button" id="panel-close" class="btn btn-ghost" aria-label="Cerrar panel">✕</button>
+    </div>
+    <div id="panel-body" class="panel-body"></div>
+  </section>
 
-      <div id="tab-generators" class="tab-page" role="tabpanel">
-        <div class="buy-amount" role="group" aria-label="Cantidad a comprar">
-          <span>Comprar:</span>
-          <button type="button" data-amount="1" aria-pressed="true">×1</button>
-          <button type="button" data-amount="10" aria-pressed="false">×10</button>
-          <button type="button" data-amount="100" aria-pressed="false">×100</button>
-          <button type="button" data-amount="max" aria-pressed="false">Máx.</button>
-        </div>
-        <ul id="generator-list" class="shop-list"></ul>
-      </div>
-
-      <div id="tab-upgrades" class="tab-page" role="tabpanel" hidden>
-        <p class="hint">Las mejoras aparecen cuando cumples su requisito. Se pierden al hacer prestigio, pero vuelven a estar disponibles.</p>
-        <ul id="upgrade-list" class="shop-list"></ul>
-        <p id="upgrades-empty" class="hint" hidden>No hay mejoras disponibles ahora mismo. Sigue haciendo reír al mundo.</p>
-      </div>
-
-      <div id="tab-achievements" class="tab-page" role="tabpanel" hidden>
-        <p class="hint" id="achievements-summary"></p>
-        <ul id="achievement-list" class="badge-list"></ul>
-      </div>
-
-      <div id="tab-phrases" class="tab-page" role="tabpanel" hidden>
-        <p class="hint" id="phrases-summary"></p>
-        <ul id="phrase-list" class="phrase-list"></ul>
-      </div>
-
-      <div id="tab-stats" class="tab-page" role="tabpanel" hidden>
-        <h2>Estadísticas</h2>
-        <dl id="stats-list" class="stats-list"></dl>
-
-        <h2>Prestigio</h2>
-        <p class="hint">
-          Reinicia risas, generadores y mejoras a cambio de
-          <strong>estrellas virales</strong>: cada una suma +10 % permanente
-          a clics y producción. Conservas logros, frases y estadísticas.
-        </p>
-        <p id="prestige-info" class="hint"></p>
-        <button id="prestige-button" type="button" class="btn btn-prestige">Hacer prestigio</button>
-
-        <h2>Cuenta y progreso compartido</h2>
-        <p class="hint" id="account-status"></p>
-        <div class="actions">
-          <button id="login-button" type="button" class="btn btn-primary">Iniciar sesión con Google</button>
-          <button id="sync-button" type="button" class="btn" hidden>Sincronizar ahora</button>
-          <button id="logout-button" type="button" class="btn" hidden>Cerrar sesión</button>
-        </div>
-
-        <h2>Guardar y mover tu partida</h2>
-        <p class="hint" id="sync-status"></p>
-        <div class="actions">
-          <button id="export-button" type="button" class="btn">Exportar código</button>
-          <button id="import-button" type="button" class="btn">Importar código</button>
-        </div>
-        <label class="code-label" for="save-code">Código de partida (cópialo para llevarlo a otro dispositivo):</label>
-        <textarea id="save-code" rows="4" spellcheck="false" placeholder="Aquí aparecerá tu código al exportar, o pega uno para importar."></textarea>
-
-        <h2>Zona peligrosa</h2>
-        <button id="reset-button" type="button" class="btn btn-danger">Borrar partida por completo</button>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <p>Meme lokura · Tu partida se guarda automáticamente en este dispositivo. · <a href="privacy.html">Política de privacidad</a></p>
-  </footer>
+  <!-- Tutorial inicial -->
+  <section id="tutorial" class="tutorial" hidden aria-label="Cómo se juega">
+    <div class="tutorial-card">
+      <h2>🤣 Meme lokura</h2>
+      <p>Internet está lleno de memes sueltos. Tu trabajo: <strong>recogerlos</strong>,
+      llevarlos en la mochila a <strong>📰 La Redacción</strong> (el centro del mapa)
+      y <strong>publicarlos</strong> a cambio de risas 😂.</p>
+      <ul>
+        <li>🚶 Muévete con <strong>WASD / flechas</strong> o <strong>arrastrando</strong> en pantalla.</li>
+        <li>🎒 Al llenar la mochila, vuelve a La Redacción para publicar.</li>
+        <li>🛒 En La Redacción compras herramientas, mejoras y bots ayudantes.</li>
+        <li>🧹 Limpia un campo al 100 % para ganar una <strong>🔑 llave viral</strong> y abrir otra zona.</li>
+        <li>🌟 Los memes dorados valen ×50. 🧨 Los explosivos recogen en cadena.</li>
+      </ul>
+      <button type="button" id="tutorial-start" class="btn btn-primary">¡A recoger memes!</button>
+    </div>
+  </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

@@ -1,5 +1,6 @@
 /*
- * Pruebas sencillas de la lógica pura y del código de partida.
+ * Pruebas de la lógica pura v0.2.0 (campos, mochila, herramientas,
+ * bots, zonas/llaves, migración v1) y del código de partida.
  * Ejecutar con:  node tests/game-logic.test.js   (o: npm test)
  */
 'use strict';
@@ -16,107 +17,264 @@ function test(name, fn) {
   console.log('  ✓ ' + name);
 }
 
-console.log('Meme lokura — pruebas de lógica');
+console.log('Meme lokura v0.2.0 — pruebas de lógica');
 
-test('hay al menos 8 generadores con costes crecientes', () => {
-  assert.ok(DATA.GENERATORS.length >= 8);
-  for (let i = 1; i < DATA.GENERATORS.length; i += 1) {
-    assert.ok(DATA.GENERATORS[i].baseCost > DATA.GENERATORS[i - 1].baseCost);
-    assert.ok(DATA.GENERATORS[i].baseProduction > DATA.GENERATORS[i - 1].baseProduction);
+test('hay 4 zonas con cientos de memes y solo la primera abierta', () => {
+  assert.strictEqual(DATA.ZONES.length, 4);
+  const state = Logic.createInitialState(0);
+  assert.strictEqual(state.version, 2);
+  DATA.ZONES.forEach((z, i) => {
+    assert.ok(z.count >= 300, z.id + ' debe tener cientos de memes');
+    assert.strictEqual(state.zones[z.id].unlocked, i === 0);
+    assert.strictEqual(state.zones[z.id].taken.length, z.count);
+    assert.strictEqual(Logic.zoneRemaining(state, z.id), z.count);
+  });
+});
+
+test('recoger llena la mochila y publicar convierte en risas', () => {
+  const state = Logic.createInitialState(0);
+  const cap = Logic.backpackCapacity(state);
+  assert.strictEqual(cap, DATA.BASE.backpackCapacity);
+  let collected = 0;
+  for (let index = 0; collected < cap; index += 1) {
+    if (Logic.memeType(index) !== 'normal') continue;
+    assert.strictEqual(Logic.collectMeme(state, 'foro', index).ok, true);
+    collected += 1;
   }
-});
-
-test('comprar un generador descuenta risas y produce por segundo', () => {
-  const state = Logic.createInitialState(0);
-  Logic.addRisas(state, 100);
-  const result = Logic.buyGenerator(state, 'amigo', 1);
+  assert.strictEqual(state.backpack.count, cap);
+  assert.strictEqual(Logic.collectMeme(state, 'foro', 200).ok, false);
+  const result = Logic.publishBackpack(state);
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(state.risas, 85);
-  assert.ok(Math.abs(Logic.productionPerSecond(state) - 0.1) < 1e-9);
-  Logic.applyTick(state, 10);
-  assert.ok(Math.abs(state.risas - 86) < 1e-9);
+  assert.strictEqual(result.count, cap);
+  assert.strictEqual(state.risas, cap * 1);
+  assert.strictEqual(state.backpack.count, 0);
+  assert.strictEqual(state.stats.trips, 1);
 });
 
-test('el coste crece con cada unidad y la compra múltiple suma la serie', () => {
+test('no se puede recoger en zonas bloqueadas ni dos veces el mismo meme', () => {
   const state = Logic.createInitialState(0);
-  const one = Logic.generatorCost(state, 'grupo', 1);
-  const ten = Logic.generatorCost(state, 'grupo', 10);
-  assert.ok(ten > one * 10);
-  state.generators.grupo = 5;
-  assert.ok(Logic.generatorCost(state, 'grupo', 1) > one);
+  assert.strictEqual(Logic.collectMeme(state, 'whatsapp', 0).ok, false);
+  assert.strictEqual(Logic.collectMeme(state, 'foro', 5).ok, true);
+  assert.strictEqual(Logic.collectMeme(state, 'foro', 5).ok, false);
 });
 
-test('no se puede comprar sin risas suficientes', () => {
+test('meme dorado vale ×50 y el explosivo se registra', () => {
   const state = Logic.createInitialState(0);
-  assert.strictEqual(Logic.buyGenerator(state, 'fabrica', 1).ok, false);
-  assert.strictEqual(state.generators.fabrica, 0);
+  const goldenIndex = DATA.SPECIALS.goldenOffset;
+  assert.strictEqual(Logic.memeType(goldenIndex), 'golden');
+  const golden = Logic.collectMeme(state, 'foro', goldenIndex);
+  assert.strictEqual(golden.value, 50);
+  assert.strictEqual(state.stats.goldenMemes, 1);
+  const explosiveIndex = DATA.SPECIALS.explosiveOffset;
+  assert.strictEqual(Logic.memeType(explosiveIndex), 'explosive');
+  assert.strictEqual(Logic.collectMeme(state, 'foro', explosiveIndex).ok, true);
+  assert.strictEqual(state.stats.explosiveMemes, 1);
 });
 
-test('las mejoras multiplican clics y generadores', () => {
+test('herramientas: se compran en orden y crece el radio', () => {
   const state = Logic.createInitialState(0);
-  state.clicks = 25;
+  assert.strictEqual(Logic.currentTool(state).id, 'manos');
+  assert.strictEqual(Logic.buyTool(state).ok, false);
   Logic.addRisas(state, 100000);
-  assert.strictEqual(Logic.clickValue(state), 1);
-  assert.strictEqual(Logic.buyUpgrade(state, 'dedo-rapido').ok, true);
-  assert.strictEqual(Logic.clickValue(state), 2);
-  state.generators.amigo = 10;
-  const before = Logic.productionPerSecond(state);
-  assert.strictEqual(Logic.buyUpgrade(state, 'amigos-fiesta').ok, true);
-  assert.ok(Math.abs(Logic.productionPerSecond(state) - before * 2) < 1e-9);
+  let lastRadius = Logic.currentTool(state).radius;
+  while (Logic.nextTool(state)) {
+    const result = Logic.buyTool(state);
+    assert.strictEqual(result.ok, true);
+    assert.ok(result.tool.radius > lastRadius);
+    lastRadius = result.tool.radius;
+  }
+  assert.strictEqual(Logic.buyTool(state).ok, false);
 });
 
-test('ganancias offline con eficiencia y tope de horas', () => {
+test('mejoras por niveles: coste creciente, efectos y tope', () => {
   const state = Logic.createInitialState(0);
-  state.generators.pagina = 10; // 80 risas/s
-  const oneHour = Logic.applyOfflineEarnings(state, 3600 * 1000);
-  assert.ok(Math.abs(oneHour.gained - 80 * 3600 * 0.5) < 1e-6);
-  const state2 = Logic.createInitialState(0);
-  state2.generators.pagina = 10;
-  const capped = Logic.applyOfflineEarnings(state2, 100 * 3600 * 1000);
-  assert.strictEqual(capped.cappedSeconds, 8 * 3600);
+  Logic.addRisas(state, 10000000);
+  const firstCost = Logic.upgradeCost(state, 'backpack');
+  assert.strictEqual(Logic.buyUpgrade(state, 'backpack').ok, true);
+  assert.strictEqual(Logic.backpackCapacity(state), DATA.BASE.backpackCapacity + 10);
+  assert.ok(Logic.upgradeCost(state, 'backpack') > firstCost);
+  const speedBefore = Logic.playerSpeed(state);
+  Logic.buyUpgrade(state, 'speed');
+  assert.ok(Logic.playerSpeed(state) > speedBefore);
+  const valueBefore = Logic.memeValue(state, 'foro', 'normal');
+  Logic.buyUpgrade(state, 'value');
+  assert.ok(Math.abs(Logic.memeValue(state, 'foro', 'normal') - valueBefore * 1.2) < 1e-9);
+  const def = DATA.UPGRADES.find((u) => u.id === 'speed');
+  state.upgrades.speed = def.maxLevel;
+  assert.strictEqual(Logic.upgradeCost(state, 'speed'), Infinity);
+  assert.strictEqual(Logic.buyUpgrade(state, 'speed').ok, false);
 });
 
-test('prestigio: gana estrellas, reinicia la partida y conserva logros', () => {
+test('bots: coste creciente, estadísticas mejorables y tope total', () => {
   const state = Logic.createInitialState(0);
-  Logic.addRisas(state, 1000000); // sqrt(1e6 / 250000) = 2 estrellas
-  state.generators.amigo = 20;
-  state.achievements.push('primer-clic');
-  assert.strictEqual(Logic.prestigeGain(state), 2);
-  const result = Logic.doPrestige(state, 123);
+  Logic.addRisas(state, 10000000);
+  const firstCost = Logic.botCost(state, 'recogedor');
+  assert.strictEqual(Logic.buyBot(state, 'recogedor').ok, true);
+  assert.ok(Logic.botCost(state, 'recogedor') > firstCost);
+  const before = Logic.botStats(state, 'recogedor');
+  Logic.buyUpgrade(state, 'botSpeed');
+  Logic.buyUpgrade(state, 'botCapacity');
+  const after = Logic.botStats(state, 'recogedor');
+  assert.ok(after.speed > before.speed);
+  assert.strictEqual(after.capacity, before.capacity + 4);
+  const collected = Logic.collectMemeForBot(state, 'foro', 7);
+  assert.strictEqual(collected.ok, true);
+  assert.strictEqual(state.backpack.count, 0);
+  const gained = Logic.publishBotCargo(state, 1, collected.value);
+  assert.strictEqual(gained, collected.value);
+  state.bots.recogedor = DATA.MAX_BOTS;
+  state.bots.dron = 0;
+  assert.strictEqual(Logic.buyBot(state, 'dron').ok, false);
+});
+
+test('limpiar una zona da llave, bonus permanente y permite abrir otra a elección', () => {
+  const state = Logic.createInitialState(0);
+  const def = DATA.ZONES[0];
+  state.zones.foro.taken = '1'.repeat(def.count - 1) + '0';
+  const result = Logic.collectMeme(state, 'foro', def.count - 1);
+  assert.strictEqual(result.clearedNow, true);
+  assert.strictEqual(result.keyEarned, true);
+  assert.strictEqual(state.keys, 1);
+  assert.strictEqual(Logic.zoneProgress(state, 'foro'), 1);
+  assert.ok(Math.abs(Logic.valueMultiplier(state) - 1.25) < 1e-9);
+  assert.strictEqual(Logic.unlockZone(state, 'directo').ok, true);
+  assert.strictEqual(state.keys, 0);
+  assert.strictEqual(state.zones.directo.unlocked, true);
+  assert.strictEqual(Logic.unlockZone(state, 'parati').ok, false);
+});
+
+test('nueva temporada: exige limpiar todo y da estrella permanente', () => {
+  const state = Logic.createInitialState(0);
+  assert.strictEqual(Logic.newSeason(state).ok, false);
+  DATA.ZONES.forEach((z) => {
+    state.zones[z.id].unlocked = true;
+    state.zones[z.id].taken = '1'.repeat(z.count);
+    state.zones[z.id].cleared = true;
+    state.zones[z.id].keyAwarded = true;
+  });
+  state.toolLevel = 2;
+  state.bots.recogedor = 3;
+  const result = Logic.newSeason(state);
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(state.prestigePoints, 2);
-  assert.strictEqual(state.risas, 0);
-  assert.strictEqual(state.generators.amigo, 0);
-  assert.deepStrictEqual(state.achievements, ['primer-clic']);
-  assert.ok(Math.abs(Logic.prestigeMultiplier(state) - 1.2) < 1e-9);
+  assert.strictEqual(state.stars, 1);
+  assert.strictEqual(state.seasons, 1);
+  assert.strictEqual(state.zones.foro.unlocked, true);
+  assert.strictEqual(state.zones.whatsapp.unlocked, false);
+  assert.strictEqual(Logic.zoneRemaining(state, 'foro'), DATA.ZONES[0].count);
+  assert.strictEqual(state.toolLevel, 2);
+  assert.strictEqual(state.bots.recogedor, 3);
+  assert.ok(Math.abs(Logic.valueMultiplier(state) - 1.1) < 1e-9);
 });
 
-test('logros y frases se desbloquean una sola vez', () => {
+test('ganancias offline: los bots publican retirando memes reales', () => {
   const state = Logic.createInitialState(0);
-  state.clicks = 100;
-  const first = Logic.checkUnlocks(state);
-  assert.ok(first.achievements.some((a) => a.id === 'cien-clics'));
-  const second = Logic.checkUnlocks(state);
-  assert.strictEqual(second.achievements.length, 0);
+  state.bots.recogedor = 2;
+  const remainingBefore = Logic.zoneRemaining(state, 'foro');
+  const result = Logic.applyOfflineEarnings(state, 3600 * 1000);
+  assert.ok(result.memes > 0);
+  assert.ok(result.gained > 0);
+  assert.strictEqual(Logic.zoneRemaining(state, 'foro'), remainingBefore - result.memes);
+  assert.ok(state.risas >= result.gained);
+  const idle = Logic.createInitialState(0);
+  assert.strictEqual(Logic.applyOfflineEarnings(idle, 3600 * 1000).gained, 0);
+  const capped = Logic.createInitialState(0);
+  capped.bots.dron = 5;
+  const cappedResult = Logic.applyOfflineEarnings(capped, 100 * 3600 * 1000);
+  assert.strictEqual(cappedResult.cappedSeconds, DATA.BASE.offlineCapHours * 3600);
 });
 
-test('exportar e importar el código conserva la partida', () => {
+test('migración v1 → v2: risas convertidas, prestigio a estrellas, sync intacto', () => {
+  const v1 = {
+    version: 1,
+    risas: 200000,
+    totalRun: 300000,
+    totalLifetime: 1000000,
+    clicks: 5000,
+    generators: { amigo: 20, grupo: 10 },
+    upgrades: ['dedo-rapido'],
+    achievements: ['mil-risas', 'primer-clic'],
+    phrases: ['inicio', 'cafe'],
+    prestigePoints: 3,
+    prestigeCount: 2,
+    stats: { playSeconds: 3600, goldenMemes: 4, maxCombo: 30, startedAt: 111, lastSavedAt: 222 },
+    sync: { revision: 9, updatedAt: 333, lastSyncedAt: 300, deviceId: 'dev-x' }
+  };
+  const state = Logic.sanitizeState(v1, 999);
+  assert.strictEqual(state.version, 2);
+  assert.strictEqual(state.risas, 6000);
+  assert.strictEqual(state.stars, 3);
+  assert.strictEqual(state.seasons, 2);
+  assert.strictEqual(state.totalLifetime, 1000000);
+  assert.deepStrictEqual(state.achievements, ['mil-risas']);
+  assert.ok(state.phrases.includes('cafe'));
+  assert.strictEqual(state.stats.goldenMemes, 4);
+  assert.strictEqual(state.sync.revision, 9);
+  assert.strictEqual(state.sync.deviceId, 'dev-x');
+  assert.strictEqual(state.zones.foro.unlocked, true);
+  assert.strictEqual(state.tutorialSeen, false);
+});
+
+test('sanitizeState sanea partidas v2 corruptas sin romper', () => {
+  const state = Logic.sanitizeState({
+    version: 2,
+    risas: -50,
+    toolLevel: 99,
+    upgrades: { backpack: 999, inventada: 5 },
+    bots: { recogedor: 999, dron: 999 },
+    zones: { foro: { unlocked: true, taken: '01x01' }, whatsapp: { unlocked: true, taken: 42 } },
+    keys: 'muchas',
+    backpack: { count: 3, value: 'NaN' },
+    player: { x: 999999, y: -999999 },
+    sync: { revision: 'x' }
+  }, 0);
+  assert.strictEqual(state.risas, 0);
+  assert.strictEqual(state.toolLevel, DATA.TOOLS.length - 1);
+  assert.ok(Logic.botsTotal(state) <= DATA.MAX_BOTS);
+  assert.strictEqual(state.zones.foro.taken.length, DATA.ZONES[0].count);
+  assert.strictEqual(state.zones.whatsapp.taken.length, DATA.ZONES[1].count);
+  assert.strictEqual(state.keys, 0);
+  assert.ok(state.player.x <= DATA.WORLD.maxX && state.player.y >= DATA.WORLD.minY);
+  assert.strictEqual(Logic.sanitizeState(null, 0).version, 2);
+  assert.strictEqual(Logic.sanitizeState('basura', 0).version, 2);
+});
+
+test('exportar e importar el código conserva la partida v2 (y migra códigos v1)', () => {
   const state = Logic.createInitialState(42);
   Logic.addRisas(state, 12345.5);
-  state.generators.grupo = 7;
-  state.prestigePoints = 3;
+  state.toolLevel = 2;
+  state.bots.dron = 1;
+  Logic.collectMeme(state, 'foro', 10);
   const code = Save.exportCode(state);
   assert.ok(code.startsWith('ML1.'));
   const restored = Save.importCode(code);
+  assert.strictEqual(restored.version, 2);
   assert.strictEqual(restored.risas, 12345.5);
-  assert.strictEqual(restored.generators.grupo, 7);
-  assert.strictEqual(restored.prestigePoints, 3);
+  assert.strictEqual(restored.toolLevel, 2);
+  assert.strictEqual(restored.bots.dron, 1);
+  assert.strictEqual(restored.zones.foro.taken[10], '1');
+  assert.strictEqual(restored.backpack.count, 1);
+  const v1Code = Save.exportCode({ version: 1, risas: 10000, totalLifetime: 40000, prestigePoints: 1 });
+  const migrated = Save.importCode(v1Code);
+  assert.strictEqual(migrated.version, 2);
+  assert.strictEqual(migrated.stars, 1);
+  assert.ok(migrated.risas > 0);
 });
 
 test('un código dañado o ajeno se rechaza con error claro', () => {
   assert.throws(() => Save.importCode('hola'), /ML1/);
   const code = Save.exportCode(Logic.createInitialState(0));
   assert.throws(() => Save.importCode(code.slice(0, -3) + 'xxx'), /dañado|incompleto/);
+});
+
+test('logros y frases se desbloquean una sola vez', () => {
+  const state = Logic.createInitialState(0);
+  state.stats.collected = 150;
+  const first = Logic.checkUnlocks(state);
+  assert.ok(first.achievements.some((a) => a.id === 'cien-memes'));
+  assert.ok(first.phrases.some((p) => p.id === 'grupo'));
+  const second = Logic.checkUnlocks(state);
+  assert.strictEqual(second.achievements.length, 0);
+  assert.strictEqual(second.phrases.length, 0);
 });
 
 test('Supabase sin configurar: el juego sigue en local', () => {
@@ -139,7 +297,6 @@ test('decideSync: marca temporal, revisión y conflictos', () => {
   assert.strictEqual(Save.decideSync(local, remote), 'pull');
   local.sync.updatedAt = remote.sync.updatedAt + 10 * 60 * 1000;
   assert.strictEqual(Save.decideSync(local, remote), 'push');
-  // Ambos cambiaron desde la última sincronización casi a la vez.
   local.sync.lastSyncedAt = 1000;
   local.sync.updatedAt = 5000;
   remote.sync.updatedAt = 6000;
