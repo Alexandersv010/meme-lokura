@@ -1,7 +1,7 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.7.0): recorres una isla 3D low-poly
+sobre memes y frases virales (v0.7.1): recorres una isla 3D low-poly
 con relieve
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
@@ -54,7 +54,7 @@ el mundo 3D necesita **WebGL**.
 **Controles (primera persona):** **WASD / flechas** para moverte
 relativo a la mirada y **ratón** para mirar: haz clic en el mundo
 para capturarlo (pointer lock) y `Esc` lo suelta; arrastrar también
-mira y la **rueda** ajusta el zoom. En **móvil**: joystick virtual a
+mira y la **rueda** ajusta el zoom. En **móvil** (siempre en horizontal): joystick virtual a
 la izquierda para moverte y arrastrar a la derecha para mirar. `E`
 abre la tienda, `M` las zonas y `Esc` cierra los paneles. El
 **salto** se desbloquea en la tienda con las 👟 *Zapatillas con
@@ -108,6 +108,16 @@ cuando la mochila está llena.
   subir: hace falta el salto desbloqueable. Ningún meme normal ni
   la progresión principal exigen saltar, y la barrera de las zonas
   bloqueadas sigue impidiendo el paso aunque saltes.
+- **Firma estable y horizontal (v0.7.1):** el APK de Android se
+  firma siempre con la misma clave (guardada como secreto de
+  GitHub Actions, nunca en el repo), así las nuevas versiones se
+  instalan encima de la anterior sin desinstalar. Solo la primera
+  vez con la nueva firma (al pasar de la v0.7.0 o anterior a la
+  v0.7.1) hay que desinstalar la app una última vez antes de
+  instalar; si iniciaste sesión con Google, tu partida se recupera
+  al entrar. En móvil el juego va bloqueado en horizontal
+  (`sensorLandscape`); en web/PWA en vertical se muestra un aviso
+  para girar el móvil.
 - **Texturas ricas (v0.7.0):** capas de detalle procedural en todas
   las superficies (variación macro que rompe la repetición, grano
   fino, desgaste, suciedad, musgo/óxido sutiles), relieve más

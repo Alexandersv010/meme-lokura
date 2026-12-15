@@ -1,4 +1,4 @@
-/* Meme lokura v0.7.0 — mundo 3D en primera persona + HUD/paneles */
+/* Meme lokura v0.7.1 — mundo 3D en primera persona + HUD/paneles */
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%; overflow: hidden;
@@ -264,3 +264,23 @@ textarea#save-code {
 .meme-popup-card h3 { margin: .7rem 0 .2rem; }
 .meme-popup-media .meme-card-media { max-height: 46dvh; }
 .meme-popup-card .btn { width: 100%; padding: .8rem; margin-top: .8rem; font-size: 1.02rem; }
+
+/* Aviso «gira el móvil»: solo en pantallas táctiles en vertical
+   (web/PWA; en la app Android el horizontal va bloqueado). */
+.rotate-hint { display: none; }
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 900px) {
+  .rotate-hint {
+    display: grid; place-items: center;
+    position: fixed; inset: 0; z-index: 60;
+    background: #150b2e; padding: 1.5rem; text-align: center;
+  }
+  .rotate-hint-icon {
+    font-size: 3.4rem; line-height: 1; margin-bottom: .8rem;
+    animation: rotate-hint-turn 1.6s ease-in-out infinite alternate;
+  }
+  .rotate-hint p { margin: 0; font-size: 1.05rem; color: #efe9ff; }
+  @keyframes rotate-hint-turn {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(90deg); }
+  }
+}

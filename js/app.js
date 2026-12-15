@@ -1,5 +1,5 @@
 /*
- * Meme lokura v0.7.0 — mundo 3D en primera persona (Three.js).
+ * Meme lokura v0.7.1 — mundo 3D en primera persona (Three.js).
  *
  * Recoges memes en campos temáticos, los llevas en la mochila a
  * La Redacción (hub central) y los publicas por risas. Herramientas
@@ -5467,7 +5467,7 @@ function renderSettings() {
   helpActions.appendChild(helpBtn);
   body.appendChild(helpActions);
   const privacy = el('p', 'hint');
-  privacy.innerHTML = 'Meme lokura v0.7.0 · <a href="privacy.html">Política de privacidad</a>';
+  privacy.innerHTML = 'Meme lokura v0.7.1 · <a href="privacy.html">Política de privacidad</a>';
   body.appendChild(privacy);
 
   body.appendChild(el('h3', null, '⚠️ Zona peligrosa'));
