@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Política de privacidad de Meme lokura, videojuego incremental de memes y frases virales.">
+  <title>Política de privacidad — Meme lokura</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6;
+           max-width: 44rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; color: #1c1533; }
+    h1 { line-height: 1.2; } h2 { margin-top: 2rem; }
+    a { color: #5b21b6; } .updated { color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Política de privacidad de Meme lokura</h1>
+  <p class="updated">Última actualización: 15 de diciembre de 2026</p>
+
+  <p><strong>Meme lokura</strong> es un videojuego incremental gratuito sobre memes y
+  frases virales, disponible para Windows y Android. Esta política explica qué datos
+  se tratan cuando juegas y, en particular, cuando inicias sesión con Google para
+  compartir tu progreso entre dispositivos. Iniciar sesión es opcional: sin cuenta,
+  el juego funciona en local y tu partida se guarda solo en tu dispositivo.</p>
+
+  <h2>Qué datos se tratan</h2>
+  <ul>
+    <li><strong>Datos de tu cuenta de Google (solo si inicias sesión):</strong> el
+    inicio de sesión lo gestionan Google y Supabase Auth con los permisos básicos
+    <em>openid</em>, <em>email</em> y <em>profile</em>. Meme lokura recibe un
+    identificador de usuario y los datos básicos de perfil asociados a tu cuenta
+    (como tu dirección de correo) para reconocer tu partida. Nunca recibimos tu
+    contraseña de Google.</li>
+    <li><strong>Tu partida:</strong> el estado del juego (risas, generadores, mejoras,
+    logros, frases coleccionadas, estadísticas y prestigio), junto con un número de
+    revisión, marcas temporales de guardado y un identificador aleatorio de
+    dispositivo que sirve para resolver conflictos de sincronización.</li>
+    <li><strong>Sesión en tu dispositivo:</strong> los tokens de sesión se guardan en
+    el almacenamiento local de la app para mantenerte conectado. Cerrar sesión los
+    elimina del dispositivo.</li>
+  </ul>
+  <p>Meme lokura no muestra publicidad, no usa herramientas de analítica ni de
+  seguimiento, y no vende ni cede tus datos a terceros con fines comerciales.</p>
+
+  <h2>Para qué se usan</h2>
+  <p>Únicamente para guardar tu progreso y sincronizarlo entre tus dispositivos
+  cuando inicias sesión con la misma cuenta de Google. La base de datos está
+  protegida con Row Level Security: cada jugador solo puede leer y modificar su
+  propia partida.</p>
+
+  <h2>Quién procesa los datos</h2>
+  <ul>
+    <li><strong>Google</strong>, para el inicio de sesión con tu cuenta.</li>
+    <li><strong>Supabase</strong> (autenticación y base de datos, alojada en la
+    región de París, Unión Europea), para almacenar tu partida sincronizada.</li>
+  </ul>
+  <p>Ambos actúan como encargados del tratamiento según sus propias políticas de
+  privacidad.</p>
+
+  <h2>Cuánto tiempo se conservan</h2>
+  <p>Tu partida sincronizada se conserva mientras mantengas tu cuenta. Puedes borrar
+  tu partida local en cualquier momento desde el propio juego
+  (<em>Partida → Borrar partida por completo</em>). Si quieres eliminar también los
+  datos asociados a tu cuenta en la nube, solicítalo por el canal de contacto
+  indicado abajo y se borrarán.</p>
+
+  <h2>Tus derechos</h2>
+  <p>Puedes solicitar el acceso, la rectificación o la supresión de tus datos, así
+  como oponerte a su tratamiento, a través del canal de contacto siguiente. También
+  puedes revocar en cualquier momento el acceso de Meme lokura a tu cuenta desde
+  los ajustes de seguridad de tu cuenta de Google.</p>
+
+  <h2>Menores</h2>
+  <p>Meme lokura no está dirigido a menores de 14 años y no recopila datos de
+  menores de forma consciente.</p>
+
+  <h2>Contacto</h2>
+  <p>Para cualquier duda sobre privacidad o para ejercer tus derechos, abre una
+  incidencia en el repositorio del juego:
+  <a href="https://github.com/Alexandersv010/meme-lokura/issues">github.com/Alexandersv010/meme-lokura/issues</a>.</p>
+
+  <h2>Cambios en esta política</h2>
+  <p>Si esta política cambia, la nueva versión se publicará en esta misma página
+  con su fecha de actualización.</p>
+
+  <p><a href="./">← Volver a Meme lokura</a></p>
+</body>
+</html>
