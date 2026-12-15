@@ -1,5 +1,5 @@
 /*
- * Meme lokura v0.8.0 — mundo 3D en primera persona (Three.js).
+ * Meme lokura v0.8.1 — mundo 3D en primera persona (Three.js).
  *
  * Recoges memes en campos temáticos, los llevas en la mochila a
  * La Redacción (hub central) y los publicas por risas. Herramientas
@@ -807,6 +807,33 @@ function updatePlayerCollect(dt) {
   }
 }
 
+// Colisionadores circulares de la plaza (farolas y cajas de
+// cartón): se rellenan al construir el hub en buildHub(). Sin
+// esto se atravesaban a la vista. Radio en píxeles lógicos.
+const hubColliders = [];
+function resolveHubColliders(x, y, radius) {
+  let px = x;
+  let py = y;
+  for (const c of hubColliders) {
+    const dx = px - c.x;
+    const dy = py - c.y;
+    const rr = radius + c.r;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < rr * rr && d2 > 0) {
+      const d = Math.sqrt(d2);
+      px = c.x + dx / d * rr;
+      py = c.y + dy / d * rr;
+    } else if (d2 === 0) {
+      py = c.y + rr;
+    }
+  }
+  return { x: px, y: py };
+}
+function resolveSolid(x, y, radius) {
+  const a = Logic.resolveBuildingCollision(x, y, radius);
+  return resolveHubColliders(a.x, a.y, radius);
+}
+
 function updatePlayer(dt) {
   const input = (panelOpen || memePopupOpen || !els.tutorial.hidden) ? { x: 0, y: 0 } : inputVector();
   const speed = Logic.playerSpeed(state);
@@ -814,16 +841,17 @@ function updatePlayer(dt) {
   player.vy = input.y * speed;
   player.moving = input.x !== 0 || input.y !== 0;
   const margin = 20;
-  // El edificio de La Redacción es sólido (11×8 m en el centro-norte).
-  const inBuilding = (x, y) => x > -235 && x < 235 && y > -145 && y < 45;
   // Un paso es válido si sigue en la isla, no entra en zona bloqueada
-  // (ni saltando: la barrera manda en 2D) ni en el edificio, y el
-  // escalón no supera lo pisables con los pies a la altura actual
-  // (así las terrazas no se suben caminando, solo aterrizando).
+  // (ni saltando: la barrera manda en 2D) y el escalón no supera lo
+  // pisable con los pies a la altura actual (así las terrazas no se
+  // suben caminando, solo aterrizando). El edificio de La Redacción
+  // se resuelve después empujando el círculo del jugador fuera del
+  // rectángulo del zócalo visible (DATA.BUILDING): la pared queda a
+  // 0,4 m del centro y se desliza por caras y esquinas. Antes era
+  // una caja x ±235 que dejaba ~6 m de pared invisible a cada lado.
   const canMoveTo = (x, y, probeX, probeY) =>
     Terrain.insideIsland(x, y) &&
     !inLockedZone(probeX, probeY) &&
-    !inBuilding(x, y) &&
     Terrain.canStepTo(x, y, player.h);
   const nextX = player.x + player.vx * dt;
   if (canMoveTo(nextX, player.y,
@@ -831,6 +859,9 @@ function updatePlayer(dt) {
   const nextY = player.y + player.vy * dt;
   if (canMoveTo(player.x, nextY,
     player.x, nextY + Math.sign(player.vy) * margin)) player.y = nextY;
+  const solid = resolveSolid(player.x, player.y, DATA.BUILDING.playerRadius);
+  player.x = solid.x;
+  player.y = solid.y;
   // Vertical: gravedad y aterrizaje sobre el terreno/terraza.
   const groundH = Terrain.heightAt(player.x, player.y);
   if (!player.grounded) {
@@ -899,8 +930,10 @@ function syncBotFleet() {
     const angle = Math.random() * Math.PI * 2;
     bots.push({
       type: wanted[bots.length],
-      x: DATA.HUB.x + Math.cos(angle) * 120,
-      y: DATA.HUB.y + Math.sin(angle) * 120,
+      // Frente sur de La Redacción: el radio 120 de antes podía
+      // dejarlos dentro del edificio.
+      x: DATA.BUILDING.publishPoint.x + Math.cos(angle) * 45,
+      y: DATA.BUILDING.publishPoint.y + Math.abs(Math.sin(angle)) * 45,
       cargoCount: 0, cargoValue: 0, target: null, viaHub: false,
       phase: Math.random() * Math.PI * 2
     });
@@ -957,16 +990,20 @@ function botMoveToward(bot, tx, ty, speed, dt) {
   }
   const step = Math.min(d, speed * dt);
   const next = Terrain.clampToIsland(bot.x + mx * step, bot.y + my * step, 30);
-  bot.x = next.x;
-  bot.y = next.y;
-  return d - step < 6;
+  // Ni bots ni drones atraviesan La Redacción (el dron vuela a
+  // 2,3 m y el edificio mide más de 6 m): empujón fuera del
+  // rectángulo, deslizando por la pared hasta rodear la esquina.
+  const solid = resolveSolid(next.x, next.y, DATA.BUILDING.botRadius);
+  bot.x = solid.x;
+  bot.y = solid.y;
+  return Math.hypot(tx - bot.x, ty - bot.y) < 6;
 }
 function updateBot(bot, dt) {
   const stats = Logic.botStats(state, bot.type);
   const full = bot.cargoCount >= stats.capacity;
   if (full || (!bot.target && bot.cargoCount > 0 && !botFindTarget(bot))) {
     if (bot.target) { bot.target.claimedBy = null; bot.target = null; }
-    if (botMoveToward(bot, DATA.HUB.x, DATA.HUB.y, stats.speed, dt) ||
+    if (botMoveToward(bot, DATA.BUILDING.publishPoint.x, DATA.BUILDING.publishPoint.y, stats.speed, dt) ||
         nearHub(bot.x, bot.y, DATA.HUB.publishRadius)) {
       if (bot.cargoCount > 0) {
         const gained = Logic.publishBotCargo(state, bot.cargoCount, bot.cargoValue);
@@ -984,13 +1021,14 @@ function updateBot(bot, dt) {
     bot.target = null;
     if (!botFindTarget(bot)) {
       // Nada que recoger: espera junto a La Redacción.
-      botMoveToward(bot, DATA.HUB.x + Math.cos(bot.phase) * 150,
-        DATA.HUB.y + Math.sin(bot.phase) * 150, stats.speed * 0.6, dt);
+      botMoveToward(bot, DATA.HUB.x + Math.cos(bot.phase) * 185,
+        DATA.HUB.y + Math.sin(bot.phase) * 185, stats.speed * 0.6, dt);
       return;
     }
   }
   if (bot.viaHub) {
-    if (botMoveToward(bot, DATA.HUB.x, DATA.HUB.y, stats.speed, dt)) bot.viaHub = false;
+    if (botMoveToward(bot, DATA.BUILDING.publishPoint.x,
+      DATA.BUILDING.publishPoint.y, stats.speed, dt)) bot.viaHub = false;
     return;
   }
   const target = bot.target;
@@ -3453,6 +3491,7 @@ function buildHub() {
     cap.position.set(x, 4.78, z);
     cap.castShadow = true;
     hub.add(cap);
+    hubColliders.push({ x: x / S, y: z / S, r: 5 }); // base de la farola
   }
   // Cajas de cartón con memes esperando publicación.
   const rng = mulberry32(7);
@@ -3464,6 +3503,9 @@ function buildHub() {
       { material: MAT.cardboardBox() });
     crate.rotation.y = rng() * Math.PI;
     hub.add(crate);
+    hubColliders.push({
+      x: Math.cos(angle) * dist / S, y: Math.sin(angle) * dist / S, r: 12
+    });
   }
   // La plaza se asienta en la meseta del hub (cimientos incluidos).
   hub.position.y = Terrain.HUB_ELEVATION - 0.5;
@@ -5670,7 +5712,7 @@ function renderSettings() {
   helpActions.appendChild(helpBtn);
   body.appendChild(helpActions);
   const privacy = el('p', 'hint');
-  privacy.innerHTML = 'Meme lokura v0.8.0 · <a href="privacy.html">Política de privacidad</a>';
+  privacy.innerHTML = 'Meme lokura v0.8.1 · <a href="privacy.html">Política de privacidad</a>';
   body.appendChild(privacy);
 
   body.appendChild(el('h3', null, '⚠️ Zona peligrosa'));

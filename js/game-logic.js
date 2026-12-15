@@ -652,8 +652,47 @@
     return s + ' s';
   }
 
+  // ---------- Colisión con el edificio de La Redacción ----------
+  // Círculo (jugador/bot) contra el rectángulo del zócalo visible:
+  // empuja fuera por el punto más cercano, así se desliza por las
+  // paredes y rodea las esquinas sin quedarse pegado ni atravesar.
+  // Es 2D siempre (también saltando): no se entra ni se sube al
+  // tejado. Devuelve la posición corregida {x, y}.
+  function resolveBuildingCollision(x, y, radius) {
+    const b = DATA.BUILDING;
+    const cx = Math.max(b.minX, Math.min(b.maxX, x));
+    const cy = Math.max(b.minY, Math.min(b.maxY, y));
+    const dx = x - cx;
+    const dy = y - cy;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= radius * radius) return { x, y };
+    if (d2 > 0) {
+      const d = Math.sqrt(d2);
+      return { x: cx + dx / d * radius, y: cy + dy / d * radius };
+    }
+    // Centro dentro del rectángulo (partida guardada dentro, etc.):
+    // salir por la cara más cercana.
+    const exits = [
+      { d: x - b.minX, x: b.minX - radius, y },
+      { d: b.maxX - x, x: b.maxX + radius, y },
+      { d: y - b.minY, x, y: b.minY - radius },
+      { d: b.maxY - y, x, y: b.maxY + radius }
+    ].sort((a, c) => a.d - c.d);
+    return { x: exits[0].x, y: exits[0].y };
+  }
+  function insideBuilding(x, y, radius) {
+    const b = DATA.BUILDING;
+    const cx = Math.max(b.minX, Math.min(b.maxX, x));
+    const cy = Math.max(b.minY, Math.min(b.maxY, y));
+    const dx = x - cx;
+    const dy = y - cy;
+    return dx * dx + dy * dy < radius * radius;
+  }
+
   return {
     SAVE_VERSION,
+    resolveBuildingCollision,
+    insideBuilding,
     STAR_BONUS,
     createInitialState,
     sanitizeState,

@@ -18,7 +18,7 @@ function test(name, fn) {
   console.log('  ✓ ' + name);
 }
 
-console.log('Meme lokura v0.8.0 — pruebas de lógica y terreno');
+console.log('Meme lokura v0.8.1 — pruebas de lógica y terreno');
 
 test('hay 4 zonas con cientos de memes y solo la primera abierta', () => {
   assert.strictEqual(DATA.ZONES.length, 4);
@@ -521,6 +521,73 @@ test('con la red la recogida vuelve a ser automática y la manual se apaga', () 
   // a través de collectMeme al llegar el meme volando a la mochila.
   assert.strictEqual(Logic.collectMeme(state, 'foro', 0).ok, true);
   assert.strictEqual(state.backpack.count, 1);
+});
+
+test('hitbox de La Redacción pegada a la pared visible en las 4 caras', () => {
+  const b = DATA.BUILDING;
+  const r = b.playerRadius;
+  // La huella es el zócalo visible (11,4×8,4 m = 228×168 px), no la
+  // caja antigua x ±235 que bloqueaba ~6 m antes de cada lateral.
+  assert.strictEqual(b.maxX - b.minX, 228);
+  assert.strictEqual(b.maxY - b.minY, 168);
+  // Acercarse a cada cara: el centro se detiene a `r` de la pared.
+  const west = Logic.resolveBuildingCollision(b.minX - 2, -50, r);
+  assert.strictEqual(west.x, b.minX - r);
+  assert.strictEqual(west.y, -50);
+  const east = Logic.resolveBuildingCollision(b.maxX + 2, -50, r);
+  assert.strictEqual(east.x, b.maxX + r);
+  const north = Logic.resolveBuildingCollision(0, b.minY - 2, r);
+  assert.strictEqual(north.y, b.minY - r);
+  const south = Logic.resolveBuildingCollision(0, b.maxY + 2, r);
+  assert.strictEqual(south.y, b.maxY + r);
+  // A 1 m de la pared lateral ya no hay bloqueo invisible.
+  const near = Logic.resolveBuildingCollision(b.maxX + 20, -50, r);
+  assert.deepStrictEqual(near, { x: b.maxX + 20, y: -50 });
+  assert.strictEqual(Logic.insideBuilding(b.maxX + 20, -50, r), false);
+});
+
+test('esquinas redondas: desliza y no se atraviesa ni saltando', () => {
+  const b = DATA.BUILDING;
+  const r = b.playerRadius;
+  // Empujando en diagonal contra la esquina SE, queda a `r` de la
+  // esquina y puede seguir rodeándola (la y avanza al deslizar).
+  let pos = { x: b.maxX + 30, y: b.maxY + 6 };
+  for (let i = 0; i < 60; i += 1) {
+    pos = Logic.resolveBuildingCollision(pos.x - 3, pos.y - 1, r);
+    assert.strictEqual(Logic.insideBuilding(pos.x, pos.y, r - 0.001), false);
+  }
+  assert.ok(pos.y < b.maxY, 'debe rodear la esquina hacia el lateral');
+  // La resolución es 2D: da igual la altura (salto), el interior
+  // siempre expulsa por la cara más cercana.
+  const inside = Logic.resolveBuildingCollision(0, 0, r);
+  assert.strictEqual(Logic.insideBuilding(inside.x, inside.y, r - 0.001), false);
+  assert.strictEqual(inside.y, b.maxY + r); // sale por el frente sur
+});
+
+test('los bots rodean La Redacción sin atravesarla ni atascarse', () => {
+  const b = DATA.BUILDING;
+  const r = b.botRadius;
+  // Simula la dirección de botMoveToward: del frente sur (punto de
+  // publicación) a un objetivo al norte, empujando contra el edificio.
+  let pos = { x: b.publishPoint.x, y: b.publishPoint.y };
+  const target = { x: -500, y: -700 };
+  let arrived = false;
+  for (let i = 0; i < 4000 && !arrived; i += 1) {
+    const dx = target.x - pos.x;
+    const dy = target.y - pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 6) { arrived = true; break; }
+    const step = Math.min(d, 165 / 60);
+    pos = Logic.resolveBuildingCollision(
+      pos.x + dx / d * step, pos.y + dy / d * step, r);
+    assert.strictEqual(Logic.insideBuilding(pos.x, pos.y, r - 0.001), false);
+  }
+  assert.strictEqual(arrived, true);
+  // El punto de publicación está fuera del edificio y en el anillo.
+  assert.strictEqual(
+    Logic.insideBuilding(b.publishPoint.x, b.publishPoint.y, r), false);
+  assert.ok(Math.hypot(b.publishPoint.x, b.publishPoint.y) <
+    DATA.HUB.publishRadius);
 });
 
 console.log('\n' + passed + ' pruebas superadas.');

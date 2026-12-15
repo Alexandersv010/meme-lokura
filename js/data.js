@@ -1,5 +1,5 @@
 /*
- * Meme lokura — datos del juego (v0.8.0).
+ * Meme lokura — datos del juego (v0.8.1).
  *
  * Incremental «simulador de tarea física»: un mundo cenital con un hub
  * central («La Redacción») y campos llenos de memes que hay que recoger
@@ -18,6 +18,20 @@
   // origen y las zonas ocupan los cuatro cuadrantes, unidas por pasillos
   // en cruz. `count` = memes del campo; `value` = risas base por meme.
   const HUB = { name: 'La Redacción', x: 0, y: 0, radius: 230, publishRadius: 250 };
+  // Huella sólida del edificio de La Redacción en píxeles lógicos
+  // (20 px = 1 m). Medida sobre la geometría visible de buildHub():
+  // paredes 11×8 m centradas en z=-2,5 m y zócalo 11,4×8,4 m, que es
+  // lo que más sobresale a ras de suelo: x ±5,7 m, y de -6,7 a 1,7 m.
+  // La puerta queda a ras del zócalo (1,72 m) y las jardineras
+  // llegan a 2,0 m pero van a 1,6 m de altura. Antes la colisión era
+  // x ±235, y -145..45: sobraban ~121 px (6 m) de pared invisible a
+  // cada lado. playerRadius/botRadius = radio del cuerpo que se
+  // suma a la pared al resolver (círculo contra rectángulo).
+  const BUILDING = {
+    minX: -114, maxX: 114, minY: -134, maxY: 34,
+    playerRadius: 8, botRadius: 10,
+    publishPoint: { x: 0, y: 95 } // frente sur, dentro del anillo
+  };
   const WORLD = { minX: -1620, maxX: 1620, minY: -1240, maxY: 1240 };
 
   const ZONES = [
@@ -219,6 +233,6 @@
   return {
     HUB, WORLD, ZONES, TOOLS, UPGRADES, BOTS, MAX_BOTS, BASE, SPECIALS,
     ACHIEVEMENTS, PHRASES, MEME_CARDS, MEME_FACES, JUMP_ABILITY, TERRACE_REWARD_MULT,
-    MANUAL_COLLECT
+    MANUAL_COLLECT, BUILDING
   };
 });
