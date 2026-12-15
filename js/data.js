@@ -1,5 +1,5 @@
 /*
- * Meme lokura — datos del juego (v0.8.1).
+ * Meme lokura — datos del juego (v0.9.0).
  *
  * Incremental «simulador de tarea física»: un mundo cenital con un hub
  * central («La Redacción») y campos llenos de memes que hay que recoger

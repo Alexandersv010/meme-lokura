@@ -18,7 +18,7 @@ function test(name, fn) {
   console.log('  ✓ ' + name);
 }
 
-console.log('Meme lokura v0.8.1 — pruebas de lógica y terreno');
+console.log('Meme lokura v0.9.0 — pruebas de lógica y terreno');
 
 test('hay 4 zonas con cientos de memes y solo la primera abierta', () => {
   assert.strictEqual(DATA.ZONES.length, 4);

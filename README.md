@@ -1,7 +1,7 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.8.1): recorres una isla 3D low-poly
+sobre memes y frases virales (v0.9.0): recorres una isla 3D estilizada
 con relieve
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
@@ -121,6 +121,22 @@ cuando la mochila está llena.
   subir: hace falta el salto desbloqueable. Ningún meme normal ni
   la progresión principal exigen saltar, y la barrera de las zonas
   bloqueadas sigue impidiendo el paso aunque saltes.
+- **Gráficos con más detalle (v0.9.0):** menos cuadrado y más
+  realista sin perder el diseño animado. Cajas redondeadas/biseladas
+  en edificio, muebles, pantallas, carteles, cofre, bots y
+  herramientas; árboles con ramas y copas de varias masas, rocas y
+  arbustos irregulares, valla con postes redondeados desalineados.
+  La Redacción gana porche con farol cálido, canalón y bajantes,
+  chimenea con humo animado, enredadera y macetas. Entorno vivo:
+  hierba en matas que se mece en calidad Alta, flores con tallo,
+  mariposas, pájaros, nubes con sombra y deriva, espuma en la
+  orilla, brillo del sol en el agua y montañas con nieve por capas.
+  Cada zona estrena atrezo grande: tienda y fogata en el Foro, sofá
+  y lámpara en WhatsApp, anillo de neón y altavoces en Para Ti y
+  estudio con silla gaming, micrófono y cartel ON AIR en Directo.
+  Sombras de contacto pintadas y viñeta cálida; en Baja (móvil en
+  Automática) se recortan haces de luz, mecido de hierba y densidad
+  para seguir fluido.
 - **Hitbox de La Redacción (v0.8.1):** la colisión del edificio
   sigue la pared visible (zócalo de 11,4×8,4 m) con solo el radio
   del jugador (0,4 m), deslizando por caras y esquinas. Antes la
