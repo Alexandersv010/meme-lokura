@@ -5,12 +5,14 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'meme-lokura-v9';
+const CACHE_VERSION = 'meme-lokura-v10';
 const APP_SHELL = [
   '.',
   'index.html',
   'css/styles.css',
   'js/config.js',
+  'js/humor.js',
+  'js/songs.js',
   'js/data.js',
   'js/game-logic.js',
   'js/terrain.js',
@@ -23,6 +25,12 @@ const APP_SHELL = [
   'icons/icon.svg',
   // Imágenes de tarjetas de memes (ligeras): precacheadas.
   // Los vídeos (assets/memes/*.webm) se cachean bajo demanda al verse.
+  'assets/audio/me-han-pellizcado-un-huevo.mp3',
+  'assets/audio/la-croqueta-que-volvio.mp3',
+  'assets/audio/mi-wifi-se-fue-con-otro.mp3',
+  'assets/audio/el-calcetin-que-nunca-volvio.mp3',
+  'assets/audio/mi-abuela-tiene-un-grupo-de-memes.mp3',
+  'assets/audio/vals-del-carrito-cojo.mp3',
   'assets/memes/kabosu-doge.jpg',
   'assets/memes/lolcat-wiki.jpg',
   'assets/memes/directed-by.jpg',

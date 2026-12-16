@@ -1,7 +1,7 @@
 # Meme lokura 🤣
 
 Videojuego incremental **físico 3D en primera persona** en español
-sobre memes y frases virales (v0.9.0): recorres una isla 3D estilizada
+sobre memes y frases virales (v0.10.0): recorres una isla 3D estilizada
 con relieve
 lleno de memes, los recoges, los llevas en tu mochila a
 **📰 La Redacción** y los publicas a cambio de **risas**. Compra
@@ -75,9 +75,10 @@ cuando la mochila está llena.
   automáticamente por radio al pasar cerca), llena la **mochila** y vuelve al hub
   para **publicarlos** y convertirlos en risas 😂. El HUD muestra
   risas, mochila, zona actual, memes restantes y % limpio.
-- **4 zonas** temáticas con cientos de memes cada una: 🕸️ *Foro
-  perdido*, 💬 *Grupo de WhatsApp*, 📱 *Para Ti* y 🔴 *Directo
-  infinito*. Al limpiarse pasan de gris/caos a color y luz.
+- **5 zonas** temáticas con cientos de memes cada una: 🕸️ *Foro
+  perdido*, 💬 *Grupo de WhatsApp*, 📱 *Para Ti*, 🔴 *Directo
+  infinito* y 🌙 *Modo nocturno* (península este del mapa grande).
+  Al limpiarse pasan de gris/caos a color y luz.
 - **Herramientas** (en la tienda de La Redacción): 👐 manos
   (recogida manual 1 a 1 con clic/toque a 2,2 m, sin imán) → 🥅 red
   cazamemes (😂 50, recogida automática por radio) → 🌀 aspiradora
@@ -92,19 +93,19 @@ cuando la mochila está llena.
   hasta 8 h, retirando memes reales de los campos.
 - **Llaves y bonus:** limpiar una zona al 100 % da una **🔑 llave
   viral** para abrir la zona que elijas y un **bonus permanente
-  global** (+valor, +mochila, +velocidad…). Limpiar las 4 permite una
+  global** (+valor, +mochila, +velocidad…). Limpiar las 5 permite una
   **nueva temporada**: los campos se rellenan a cambio de una ★
   estrella viral (+10 % permanente), conservando equipo y bots.
 - **Especiales:** 🌟 memes dorados (×50) y 🧨 memes explosivos que
   recogen en cadena todo lo que haya alrededor (la cadena solo
   funciona con herramienta automática; a mano el explosivo es un
   meme más, clic a clic).
-- **13 logros**, **12 frases coleccionables** y **28 tarjetas de
-  memes reales** desbloqueables por hitos: 16 imágenes y 6 vídeos
+- **23 logros**, **38 frases coleccionables** y **36 tarjetas de
+  memes** desbloqueables por hitos: 16 imágenes y 6 vídeos
   virales con **licencia libre** de Wikimedia Commons (dominio
   público, CC0, CC BY, CC BY-SA; atribución en cada tarjeta y en
-  «Créditos de memes» dentro de Colección) más 6 **recreaciones
-  originales** de formatos famosos dibujadas por código. Las
+  «Créditos de memes» dentro de Colección) más 14 **recreaciones
+  originales** de formatos dibujadas por código. Las
   tarjetas desbloqueadas rotan en las pantallas de La Redacción y
   de cada zona, hay una pantalla de vídeo en el hub y un popup al
   desbloquear (y vídeo de celebración con los memes dorados).
@@ -121,6 +122,57 @@ cuando la mochila está llena.
   subir: hace falta el salto desbloqueable. Ningún meme normal ni
   la progresión principal exigen saltar, y la barrera de las zonas
   bloqueadas sigue impidiendo el paso aunque saltes.
+- **Paquete grande v0.10.0:**
+  - 🪙 **Fichas-meme compactas y doble densidad:** los orbes de
+    0,92 m se remodelan como monedas verticales de 0,68 m con cara
+    grande, borde teñido por zona y balanceo; caben **3.880 memes**
+    (600/840/1.080/1.360 por zona) en el mismo espacio frente a
+    1.940, más 900 en la quinta zona del mapa grande (4.780 en
+    total). El valor por meme baja en zonas caras (1 / 2,5 / 7 / 20)
+    para que el total por campo solo suba ~15-25 % y el inicio
+    manual siga costando 50 clics hasta la red.
+  - 🤣 **Humor constante:** 24 frases y 8 logros nuevos, 8
+    recreaciones por paneles, comentarios al publicar/recoger
+    dorados y explosivos/comprar/llenar la mochila, frases por
+    zona, eventos aleatorios graciosos con premio de risas y
+    chistes en la tienda. Todo original y apto para todos.
+  - 🖼️ **Memes completos en postes y pantallas:** ajuste
+    «contain» en vallas de zona, pantalla grande y pantalla de
+    vídeo de La Redacción, y en tarjetas/popup: el meme entra
+    entero, sin recorte ni estiramiento, con fondo de confeti
+    rellenando las bandas.
+  - 📻 **Radio Meme lokura:** 6 canciones originales absurdas
+    creadas con agentes —«Me han pellizcado un huevo», «La
+    croqueta que volvió», «Mi wifi se fue con otro», «El calcetín
+    que nunca volvió», «Mi abuela tiene un grupo de memes» y
+    «Vals del carrito cojo»—, todas cantadas con voz natural por
+    frases y acompañamiento procedural por estilo (pop, cumbia,
+    reguetón suave, chiptune, rock y vals) en audio ligero.
+    Dos suenan desde el inicio y el resto se desbloquea jugando;
+    rotación automática, letra karaoke en la barra de la radio,
+    pausa/siguiente/silencio y controles completos en Ajustes.
+    No suena hasta la primera interacción. Letras en
+    [`LETRAS.md`](LETRAS.md).
+  - 🧤 **Personaje rehecho:** manos articuladas con falanges, uñas
+    y agarre según herramienta, piel/denim/felpa nuevos y cuerpo
+    digno al mirar abajo (cinturón, bolsillos, zapatillas con
+    cordones).
+  - 🏝️ **Mapa más grande con zonas ocultas:** la isla crece ~68 %
+    en superficie con penínsulas orgánicas (este, noroeste,
+    suroeste, noreste y playa sureste), sendero este y valla/
+    minimapa coherentes. Nueva quinta zona visible 🌙 *Modo
+    nocturno* en la península este (900 memes a 32 risas, bonus
+    +30 de mochila al limpiarla; se abre con la llave que sobra
+    tras limpiar las 4 clásicas). Y **3 rincones ocultos** que no
+    salen en el minimapa hasta descubrirlos explorando: 🌲 claro
+    tras el bosque denso (noroeste, sin salto), 💦 cueva tras la
+    cascada (suroeste, sin salto) y 🌅 mirador del meme dorado
+    (noreste, mesa alta solo con salto). Pistas ambientales
+    (hierba pisada que se pierde, carteles rotos que mienten),
+    descubrimiento permanente, cofre por temporada escalado a tu
+    mejor zona, logro/frase de explorador y sección de rincones
+    en el panel de Zonas. Partidas viejas compatibles: la quinta
+    zona entra bloqueada y los secretos sin descubrir.
 - **Gráficos con más detalle (v0.9.0):** menos cuadrado y más
   realista sin perder el diseño animado. Cajas redondeadas/biseladas
   en edificio, muebles, pantallas, carteles, cofre, bots y
@@ -188,7 +240,12 @@ cuando la mochila está llena.
   etiqueta, orbes brillantes (dorados metálicos, explosivos tipo
   dinamita), bots/drones con paneles y luces, y personaje en primera
   persona con brazos/manos, herramientas con materiales propios,
-  mochila de tela y piernas visibles al mirar abajo. Tamaño de
+  mochila de tela y piernas visibles al mirar abajo. El personaje
+  (v0.10) tiene manos articuladas con falanges, nudillos y uñas que
+  se cierran al recoger, piel con poros/pliegues, sudadera de felpa
+  con bolsillo canguro y, al mirar abajo, vaquero con sarga, costuras
+  naranjas, cinturón/botón/bragueta/bolsillos, piernas con forma y
+  zapatillas con cordones. Tamaño de
   textura según calidad (Baja 256, Alta 512/1024), con mipmaps,
   anisotropía y relieve (bump) reutilizando las mismas imágenes.
 - **Guardado automático local** (formato v2, con migración suave

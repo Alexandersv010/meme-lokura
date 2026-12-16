@@ -19,6 +19,16 @@
   <div id="hub-arrow" class="hub-arrow" hidden aria-hidden="true">⬆️<span>📰</span></div>
   <p id="look-hint" class="look-hint" hidden>🖱️ Haz clic en el mundo para mirar con el ratón · WASD moverte · E tienda · M zonas · Esc suelta el ratón</p>
   <p id="manual-hint" class="manual-hint" hidden>👆 Haz clic para recoger</p>
+  <p id="humor-ticker" class="humor-ticker" hidden aria-live="polite"></p>
+  <div id="radio-bar" class="radio-bar" hidden aria-label="Radio Meme lokura">
+    <button type="button" id="radio-play" class="radio-btn" aria-label="Reproducir o pausar la radio">▶️</button>
+    <div class="radio-meta">
+      <div id="radio-title" class="radio-title">📻 Radio Meme lokura</div>
+      <div id="radio-lyric" class="radio-lyric"></div>
+    </div>
+    <button type="button" id="radio-next" class="radio-btn" aria-label="Siguiente canción">⏭️</button>
+    <button type="button" id="radio-mute" class="radio-btn" aria-label="Silenciar la radio">🔊</button>
+  </div>
   <canvas id="minimap" class="minimap" width="148" height="114" aria-hidden="true"></canvas>
 
   <section id="webgl-error" class="tutorial" hidden aria-label="Error gráfico">
@@ -77,12 +87,15 @@
       <ul>
         <li>👀 Ahora es <strong>3D en primera persona</strong>: <strong>WASD / flechas</strong> para moverte y <strong>ratón</strong> para mirar (haz clic en el mundo; <strong>Esc</strong> lo suelta).</li>
         <li>📱 En móvil: <strong>joystick</strong> a la izquierda para moverte y <strong>arrastra a la derecha</strong> para mirar.</li>
-        <li>🏝️ El mapa es una <strong>isla con relieve</strong>: colinas, hondonadas y senderos curvos. Junto a tres zonas hay <strong>terrazas elevadas con cofre 🧰</strong> a las que solo se sube <strong>saltando</strong>: desbloquea las 👟 <strong>Zapatillas con muelles</strong> en la tienda (<strong>Espacio</strong> o botón ⬆️ en móvil).</li>
+        <li>🏝️ El mapa es una <strong>isla grande con relieve</strong>: colinas, hondonadas, senderos curvos y penínsulas. Al este, tras el pasillo, está la quinta zona 🌙 <strong>Modo nocturno</strong>. Junto a tres zonas hay <strong>terrazas elevadas con cofre 🧰</strong> a las que solo se sube <strong>saltando</strong>: desbloquea las 👟 <strong>Zapatillas con muelles</strong> en la tienda (<strong>Espacio</strong> o botón ⬆️ en móvil).</li>
+        <li>🧭 Y ojo: hay <strong>rincones ocultos</strong> que no salen en el minimapa hasta que los descubres explorando fuera de los senderos. Sigue la hierba pisada, el sonido del agua… y lo que brille en alto. Cada uno guarda un cofre por temporada.</li>
         <li>👐 Al principio recoges <strong>a mano, meme a meme</strong>: acércate y haz <strong>clic</strong> (con el ratón capturado) o <strong>toca</strong> cada meme. Sin imán: el inicio es tedioso a propósito. La <strong>🥅 Red cazamemes</strong> (😂 50) automatiza la recogida por radio.</li>
         <li>🎒 Al llenar la mochila, vuelve a La Redacción para publicar.</li>
         <li>🛒 En La Redacción compras herramientas, mejoras y bots ayudantes.</li>
         <li>🧹 Limpia un campo al 100 % para ganar una <strong>🔑 llave viral</strong> y abrir otra zona.</li>
         <li>🌟 Los memes dorados valen ×50. 🧨 Los explosivos recogen en cadena… cuando tengas herramienta automática; a mano, ni eso te salva del clic a clic.</li>
+        <li>🪙 Los memes del suelo ahora son <strong>fichas compactas</strong> y hay el <strong>doble</strong> en cada campo: limpiar es una fiesta.</li>
+        <li>📻 <strong>Radio Meme lokura</strong>: canciones originales absurdas (sí, incluida «Me han pellizcado un huevo») que se desbloquean jugando. Empiezan tras tu primer toque/clic y se apagan en la barra de la radio o en Ajustes.</li>
         <li>🃏 Jugando desbloqueas <strong>tarjetas de memes reales</strong> (imágenes y vídeos con licencia libre) que aparecen en las pantallas de La Redacción y las zonas. Míralas en 🏆 Colección.</li>
       </ul>
       <button type="button" id="tutorial-start" class="btn btn-primary">¡A recoger memes!</button>
@@ -120,6 +133,8 @@
   </dialog>
 
   <script src="js/config.js"></script>
+  <script src="js/humor.js"></script>
+  <script src="js/songs.js"></script>
   <script src="js/data.js"></script>
   <script src="js/game-logic.js"></script>
   <script src="js/terrain.js"></script>

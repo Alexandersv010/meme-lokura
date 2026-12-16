@@ -1,5 +1,5 @@
 /*
- * Meme lokura v0.9.0 — mundo 3D en primera persona (Three.js).
+ * Meme lokura v0.10.0 (en desarrollo, sin publicar) — mundo 3D en primera persona (Three.js).
  *
  * Recoges memes en campos temáticos, los llevas en la mochila a
  * La Redacción (hub central) y los publicas por risas. Herramientas
@@ -19,6 +19,8 @@ const DATA = window.MemeLokuraData;
 const Logic = window.MemeLokuraLogic;
 const Save = window.MemeLokuraSave;
 const Terrain = window.MemeLokuraTerrain;
+const HUMOR = DATA.HUMOR || {};
+const SONGS = (window.MemeLokuraSongs && window.MemeLokuraSongs.SONGS) || [];
 const config = window.MemeLokuraConfig || {};
 const fmt = Logic.formatNumber;
 const $ = (id) => document.getElementById(id);
@@ -58,6 +60,10 @@ const els = {
   jumpBtn: $('jump-btn'),
   crosshair: $('crosshair'), floaters: $('floaters'),
   manualHint: $('manual-hint'),
+  humorTicker: $('humor-ticker'),
+  radioBar: $('radio-bar'), radioTitle: $('radio-title'),
+  radioLyric: $('radio-lyric'), radioPlay: $('radio-play'),
+  radioNext: $('radio-next'), radioMute: $('radio-mute'),
   webglError: $('webgl-error'),
   memePopup: $('meme-popup'), memePopupTitle: $('meme-popup-title'),
   memePopupName: $('meme-popup-name'), memePopupDesc: $('meme-popup-desc'),
@@ -108,6 +114,82 @@ function showNextToast() {
 }
 
 let modalResolve = null;
+
+// ---------- Humor en directo (v0.10.0) ----------
+// Comentarios graciosos durante el juego en una cinta discreta
+// (no tapa la mira ni se encola como los toasts): al publicar, en
+// hitos, por zona, en reposo y con eventos aleatorios con premio.
+const lastFunnyLine = {};
+function funnyLine(kind, zoneId) {
+  const pool = zoneId && HUMOR.ZONE_LINES && HUMOR.ZONE_LINES[zoneId]
+    ? HUMOR.ZONE_LINES[zoneId]
+    : (HUMOR.LINES && HUMOR.LINES[kind]) || [];
+  if (!pool.length) return null;
+  let line = pool[Math.floor(Math.random() * pool.length)];
+  if (pool.length > 1 && line === lastFunnyLine[kind + zoneId]) {
+    line = pool[(pool.indexOf(line) + 1) % pool.length];
+  }
+  lastFunnyLine[kind + zoneId] = line;
+  return line;
+}
+let tickerTimer = null;
+function showTicker(text, ms) {
+  if (!text || !els.humorTicker) return;
+  els.humorTicker.textContent = text;
+  els.humorTicker.hidden = false;
+  els.humorTicker.classList.remove('show');
+  void els.humorTicker.offsetWidth; // reinicia la animación
+  els.humorTicker.classList.add('show');
+  if (tickerTimer) clearTimeout(tickerTimer);
+  tickerTimer = setTimeout(() => { els.humorTicker.hidden = true; }, ms || 4600);
+}
+function funnyTicker(kind, zoneId, chance) {
+  if (chance !== undefined && Math.random() > chance) return;
+  showTicker(funnyLine(kind, zoneId));
+}
+let lastZoneLineId = null;
+let idleLineTimer = 38;
+let funnyEventTimer = 70 + Math.random() * 50;
+let lastCollectedMilestone = 0;
+function updateHumor(dt) {
+  if (panelOpen || memePopupOpen || !els.tutorial.hidden) return;
+  const zone = zoneAt(player.x, player.y);
+  const zoneId = zone ? zone.id
+    : nearHub(player.x, player.y, DATA.HUB.radius + 80) ? 'hub' : null;
+  if (zoneId && zoneId !== lastZoneLineId) {
+    lastZoneLineId = zoneId;
+    funnyTicker(null, zoneId, 0.85);
+    idleLineTimer = Math.max(idleLineTimer, 30);
+  }
+  const milestone = Math.floor(state.stats.collected / 100);
+  if (milestone > lastCollectedMilestone) {
+    lastCollectedMilestone = milestone;
+    if (milestone > 0) funnyTicker('collectMilestone');
+  }
+  idleLineTimer -= dt;
+  if (idleLineTimer <= 0) {
+    idleLineTimer = 45 + Math.random() * 35;
+    funnyTicker('idle', null, 0.8);
+  }
+  funnyEventTimer -= dt;
+  if (funnyEventTimer <= 0) {
+    funnyEventTimer = 85 + Math.random() * 70;
+    const events = HUMOR.EVENTS || [];
+    if (events.length) {
+      const event = events[Math.floor(Math.random() * events.length)];
+      const result = Logic.applyFunnyEvent(state);
+      showTicker(event.icon + ' ' + event.title + ': ' + event.text +
+        ' (+' + fmt(result.gained) + ' 😂)', 6500);
+      floater(player.x, player.y - 70, event.icon + ' +' + fmt(result.gained),
+        '#ffd166');
+      burst(player.x, player.y, '#ffd166', 18);
+      checkUnlocks();
+      save();
+      updateHud();
+    }
+  }
+}
+
 function confirmModal(title, text, confirmLabel) {
   els.modalTitle.textContent = title;
   els.modalText.textContent = text;
@@ -465,7 +547,7 @@ const cardHint = (card) => (METRIC_HINTS[card.metric] || (() => 'Sigue jugando')
 
 // Recreaciones originales de formatos virales: dibujo propio en canvas,
 // sin copiar la foto/personaje original. Solo la idea del formato.
-function drawRecreation(g, w, h, kind) {
+function drawRecreation(g, w, h, kind, card) {
   const person = (x, y, s, shirt, face) => {
     g.fillStyle = shirt;
     g.beginPath(); g.roundRect(x - 34 * s, y + 28 * s, 68 * s, 92 * s, 24 * s); g.fill();
@@ -482,6 +564,40 @@ function drawRecreation(g, w, h, kind) {
     g.fillText(text, x, y);
   };
   g.clearRect(0, 0, w, h);
+  if (card && Array.isArray(card.panels) && card.panels.length) {
+    // Recreación por paneles emoji+texto: todo dentro del lienzo.
+    const panels = card.panels;
+    const cols = panels.length > 2 ? 2 : panels.length;
+    const rows = Math.ceil(panels.length / cols);
+    const bg = ['#ffe3ec', '#d8f3dc', '#fff3b0', '#dbeafe'];
+    panels.forEach((panel, i) => {
+      const px = (i % cols) * w / cols;
+      const py = Math.floor(i / cols) * h / rows;
+      const pw = w / cols; const ph = h / rows;
+      g.fillStyle = bg[i % bg.length];
+      g.fillRect(px, py, pw, ph);
+      g.strokeStyle = 'rgba(43,26,82,.35)'; g.lineWidth = 4;
+      g.strokeRect(px + 3, py + 3, pw - 6, ph - 6);
+      g.font = Math.round(Math.min(pw, ph) * 0.42) +
+        'px system-ui, "Segoe UI Emoji", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(panel.emoji || '😂', px + pw / 2, py + ph * 0.38);
+      const words = String(panel.text || '').split(' ');
+      const lines = [];
+      let line = '';
+      words.forEach((word) => {
+        if ((line + ' ' + word).trim().length > 22 && line) {
+          lines.push(line); line = word;
+        } else line = (line + ' ' + word).trim();
+      });
+      if (line) lines.push(line);
+      lines.slice(0, 3).forEach((text, li) => {
+        label(text, px + pw / 2, py + ph * (0.72 + li * 0.13),
+          Math.max(17, Math.min(30, pw * 0.09)), '#2b1a52');
+      });
+    });
+    return;
+  }
   if (kind === 'drake') {
     g.fillStyle = '#e8b64c'; g.fillRect(0, 0, w, h / 2);
     g.fillStyle = '#f7d774'; g.fillRect(0, h / 2, w, h / 2);
@@ -552,10 +668,10 @@ function drawRecreation(g, w, h, kind) {
     label('La siesta', w * 0.84, h * 0.88, 28, '#6e4a00');
   }
 }
-function recreationCanvas(kind, w, h) {
+function recreationCanvas(kind, w, h, card) {
   const c = document.createElement('canvas');
   c.width = w || 512; c.height = h || 384;
-  drawRecreation(c.getContext('2d'), c.width, c.height, kind);
+  drawRecreation(c.getContext('2d'), c.width, c.height, kind, card);
   return c;
 }
 function creditNode(card) {
@@ -578,7 +694,7 @@ function creditNode(card) {
 }
 function cardMediaNode(card, autoplay) {
   if (card.recreation) {
-    const c = recreationCanvas(card.recreation, 512, 384);
+    const c = recreationCanvas(card.recreation, 512, 384, card);
     c.className = 'meme-card-media';
     c.setAttribute('role', 'img');
     c.setAttribute('aria-label', card.description);
@@ -650,7 +766,10 @@ function announceUnlocks(unlocks) {
   });
   if ((unlocks.cards || []).length) refreshMemeScreens();
 }
-function checkUnlocks() { announceUnlocks(Logic.checkUnlocks(state)); }
+function checkUnlocks() {
+  announceUnlocks(Logic.checkUnlocks(state));
+  checkSongUnlocks();
+}
 
 function onZoneCleared(zoneId, keyEarned) {
   const def = Logic.zoneDef(zoneId);
@@ -661,6 +780,7 @@ function onZoneCleared(zoneId, keyEarned) {
   if (Logic.allZonesCleared(state)) {
     toast('✨ ¡Internet impoluto! En 🗺️ Zonas puedes empezar una nueva temporada (★).');
   }
+  funnyTicker('zoneClean');
   burst(player.x, player.y, '#7ee787', 40);
   refreshZoneVisuals();
   save();
@@ -705,7 +825,7 @@ function findManualTargetAtScreen(point) {
   memesNear(player.x, player.y, DATA.MANUAL_COLLECT.reach, (meme) => {
     if (meme.taken || meme.flying || meme.claimedBy) return;
     if (!state.zones[meme.zoneId].unlocked) return;
-    tmpVec.set(meme.x * S, meme.groundH + 0.85, meme.y * S)
+    tmpVec.set(meme.x * S, meme.groundH + DATA.COLLECTIBLE.hover, meme.y * S)
       .project(camera3d);
     if (tmpVec.z > 1) return;
     const sx = (tmpVec.x * 0.5 + 0.5) * window.innerWidth;
@@ -734,6 +854,7 @@ function tryManualCollect(screenPoint) {
         performance.now() - manualHintAt > 2500) {
       manualHintAt = performance.now();
       toast('🎒 Mochila llena: vuelve a 📰 La Redacción a publicar.');
+      funnyTicker('backpackFull', null, 0.7);
     }
     return false;
   }
@@ -790,11 +911,13 @@ function updatePlayerCollect(dt) {
         if (result.type === 'golden') {
           floater(player.x, player.y - 46, '🌟 +' + fmt(result.value), '#ffd166');
           burst(player.x, player.y, '#ffd166', 22);
+          funnyTicker('golden', null, 0.85);
           setTimeout(maybeGoldenVideoPopup, 900);
         } else if (result.type === 'explosive') {
           floater(player.x, player.y - 46,
             manualActive() ? '🧨 ¡Boom! (a mano no hay cadena)' : '🧨 ¡Cadena!',
             '#ff9d76');
+          funnyTicker('explosive', null, 0.7);
           chainExplode(f.meme.x, f.meme.y);
         }
         if (result.clearedNow) onZoneCleared(f.meme.zoneId, result.keyEarned);
@@ -902,6 +1025,46 @@ function updatePlayer(dt) {
     }
   }
 
+  // Rincones ocultos: descubrir explorando (permanente, aparece en
+  // el minimapa) y cobrar su cofre al llegar al centro (una vez por
+  // temporada; el mirador exige estar arriba de su mesa de salto).
+  if (player.grounded) {
+    (DATA.SECRETS || []).forEach((secret) => {
+      const d = Math.hypot(player.x - secret.x, player.y - secret.y);
+      if (d < secret.discoverR && !state.secretsFound[secret.id]) {
+        const found = Logic.discoverSecret(state, secret.id);
+        if (found.ok) {
+          toast(secret.icon + ' ¡Rincón oculto descubierto: ' +
+            secret.name + '!');
+          showTicker(secret.foundLine, 6200);
+          burst(secret.x, secret.y, '#ffd166', 30);
+          refreshSecrets();
+          checkUnlocks();
+          save();
+        }
+      }
+      if (d < secret.claimR && state.secretsFound[secret.id]) {
+        const feature = Terrain.secretFeature(secret.id);
+        const onTop = !secret.mesaHeight ||
+          player.h > feature.baseH + 1.5;
+        if (onTop) {
+          const result = Logic.claimSecret(state, secret.id);
+          if (result.ok) {
+            floater(secret.x, secret.y - 60,
+              '🧰 +' + fmt(result.gained) + ' risas', '#ffd166');
+            burst(secret.x, secret.y, '#ffd166', 38);
+            toast('🧰 ¡Cofre de ' + secret.name + '! +' +
+              fmt(result.gained) +
+              ' risas. Vuelve la próxima temporada.');
+            refreshSecrets();
+            checkUnlocks();
+            save();
+          }
+        }
+      }
+    });
+  }
+
   updatePlayerCollect(dt);
 
   // Publicar al llegar a La Redacción.
@@ -911,6 +1074,7 @@ function updatePlayer(dt) {
       floater(DATA.HUB.x, DATA.HUB.y - 90,
         '📰 +' + fmt(result.gained) + ' risas', '#7ee787');
       burst(DATA.HUB.x, DATA.HUB.y - 40, '#7ee787', 24);
+      funnyTicker('publish', null, 0.55);
       checkUnlocks();
       save();
     }
@@ -974,7 +1138,8 @@ function botMoveToward(bot, tx, ty, speed, dt) {
   // Los bots de suelo rodean las terrazas elevadas (no saltan ni se
   // quedan empujando el acantilado); los drones vuelan por encima.
   if (bot.type !== 'dron') {
-    Terrain.TERRACES.forEach((t) => {
+    Terrain.TERRACES.concat(
+      Terrain.SECRET_FEATURES.filter((f) => f.mesaHeight)).forEach((t) => {
       const ox = bot.x - t.x;
       const oy = bot.y - t.y;
       const od = Math.hypot(ox, oy);
@@ -1677,23 +1842,170 @@ function paintTire(g, w, h) {
   scratches(g, w, h, rng, 24, '#55555f', 0.35);
 }
 function paintSkin(g, w, h) {
-  const rng = mulberry32(seedFrom('skin'));
-  const grad = g.createRadialGradient(w * 0.4, h * 0.35, w * 0.1, w * 0.5, h * 0.5, w * 0.75);
-  grad.addColorStop(0, '#f7c79b');
-  grad.addColorStop(1, '#e8a878');
+  // Piel rica: tono cálido con variación, poros, red fina de líneas,
+  // pliegues, pecas y venas tenues (v0.10: manos creíbles).
+  const rng = mulberry32(seedFrom('skin-rich'));
+  const grad = g.createRadialGradient(w * 0.38, h * 0.32, w * 0.08,
+    w * 0.52, h * 0.52, w * 0.78);
+  grad.addColorStop(0, '#f8cda3');
+  grad.addColorStop(0.55, '#f0b98a');
+  grad.addColorStop(1, '#df9c6c');
   g.fillStyle = grad; g.fillRect(0, 0, w, h);
-  speckle(g, w, h, rng, 1200, ['#e09a68', '#ffd9b0', '#d88a58'], 0.5, 1.6, 0.34);
-  blotches(g, w, h, rng, 14, ['#eeb088', '#e29a72'], w * 0.06, w * 0.18, 0.28);
-  // Pliegues tenues y pecas.
-  g.strokeStyle = 'rgba(160,96,58,0.35)';
-  for (let i = 0; i < detailCount(w, 22); i += 1) {
+  blotches(g, w, h, rng, 20, ['#f4c294', '#e5a173', '#eeb9a0'],
+    w * 0.05, w * 0.2, 0.3);
+  // Zonas rosadas (nudillos/mejillas de la mano).
+  blotches(g, w, h, rng, 10, ['#e89a7e', '#d98a6e'], w * 0.03, w * 0.09, 0.22);
+  // Poros densos.
+  speckle(g, w, h, rng, 5200, ['#d18a5c', '#ffd9b4', '#c67c52'],
+    0.4, 1.3, 0.4);
+  // Red fina de líneas de piel (rombos irregulares).
+  g.strokeStyle = 'rgba(166,102,64,0.28)';
+  g.lineWidth = Math.max(0.7, w / 640);
+  const cell = w / 26;
+  for (let i = 0; i < detailCount(w, 260); i += 1) {
+    const x = rng() * w; const y = rng() * h;
+    const a = rng() * Math.PI;
+    const len = cell * (0.5 + rng() * 0.8);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    g.stroke();
+  }
+  // Pliegues curvos más marcados.
+  g.strokeStyle = 'rgba(150,88,52,0.42)';
+  for (let i = 0; i < detailCount(w, 26); i += 1) {
     const y = rng() * h; const x = rng() * w;
     g.lineWidth = Math.max(1, w / 420);
     g.beginPath(); g.moveTo(x, y);
-    g.quadraticCurveTo(x + w * 0.08, y + (rng() - 0.5) * 8, x + w * 0.17, y);
+    g.quadraticCurveTo(x + w * 0.07, y + (rng() - 0.5) * h * 0.05,
+      x + w * 0.16, y + (rng() - 0.5) * h * 0.03);
     g.stroke();
   }
-  speckle(g, w, h, rng, 90, ['#b87448'], 0.7, 1.6, 0.55);
+  // Venas tenues azuladas y pecas.
+  g.strokeStyle = 'rgba(110,130,170,0.20)';
+  g.lineWidth = Math.max(1.2, w / 300);
+  for (let i = 0; i < 7; i += 1) {
+    const x = rng() * w; const y = rng() * h;
+    g.beginPath(); g.moveTo(x, y);
+    g.bezierCurveTo(x + w * 0.1, y + h * 0.08, x + w * 0.05, y + h * 0.2,
+      x + w * 0.14, y + h * 0.3);
+    g.stroke();
+  }
+  speckle(g, w, h, rng, 130, ['#b87448', '#a5663e'], 0.6, 1.7, 0.5);
+}
+function paintDenim(g, w, h) {
+  // Vaquero de verdad: sarga diagonal, urdimbre/trama, desgaste y
+  // costuras naranjas dobles en los bordes (envuelven sin costura).
+  const rng = mulberry32(seedFrom('denim'));
+  g.fillStyle = '#35548f'; g.fillRect(0, 0, w, h);
+  // Urdimbre vertical clara/oscura.
+  const step = Math.max(2, Math.round(w / 170));
+  for (let x = 0; x < w; x += step) {
+    g.fillStyle = (x / step) % 2 ? 'rgba(140,175,230,0.20)'
+      : 'rgba(18,34,72,0.24)';
+    g.fillRect(x, 0, step / 2, h);
+  }
+  // Sarga diagonal (líneas a 45°).
+  g.strokeStyle = 'rgba(170,200,245,0.16)';
+  g.lineWidth = Math.max(1, w / 380);
+  const diag = w / 60;
+  for (let i = -60; i < 120; i += 1) {
+    g.beginPath();
+    g.moveTo(i * diag, 0);
+    g.lineTo(i * diag + h, h);
+    g.stroke();
+  }
+  g.strokeStyle = 'rgba(14,28,64,0.20)';
+  for (let i = -60; i < 120; i += 2) {
+    g.beginPath();
+    g.moveTo(i * diag + diag / 2, 0);
+    g.lineTo(i * diag + diag / 2 + h, h);
+    g.stroke();
+  }
+  // Desgaste y bigotes (whiskers) claros.
+  blotches(g, w, h, rng, 18, ['#6d8fc4', '#2c4678', '#87a8d8'],
+    w * 0.05, w * 0.18, 0.3);
+  g.strokeStyle = 'rgba(190,214,248,0.30)';
+  g.lineWidth = Math.max(1.4, w / 260);
+  for (let i = 0; i < detailCount(w, 22); i += 1) {
+    const x = rng() * w; const y = rng() * h;
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + w * 0.08, y + h * 0.015, x + w * 0.17, y);
+    g.stroke();
+  }
+  speckle(g, w, h, rng, 2600, ['#8fb0e0', '#22386a', '#c8dcf8'],
+    0.4, 1.4, 0.4);
+  // Costuras naranjas dobles junto a ambos bordes (se unen al envolver).
+  g.strokeStyle = '#e8912d';
+  g.lineWidth = Math.max(2, w / 220);
+  g.setLineDash([w * 0.022, w * 0.014]);
+  [0.035, 0.075, 0.925, 0.965].forEach((fx) => {
+    g.beginPath(); g.moveTo(w * fx, 0); g.lineTo(w * fx, h); g.stroke();
+  });
+  g.setLineDash([]);
+}
+function paintHoodie(g, w, h) {
+  // Sudadera de felpa: bucles de tejido, filas de punto, pliegues.
+  const rng = mulberry32(seedFrom('hoodie-fleece'));
+  const base = '#6a4fd0';
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  const row = Math.max(3, Math.round(h / 110));
+  for (let y = 0; y < h; y += row) {
+    g.fillStyle = (y / row) % 2 ? 'rgba(255,255,255,0.07)'
+      : 'rgba(20,10,60,0.10)';
+    g.fillRect(0, y, w, row / 2);
+  }
+  // Bucles/pelusa: arcos cortos densos.
+  g.lineWidth = Math.max(0.8, w / 560);
+  for (let i = 0; i < detailCount(w, 1500); i += 1) {
+    const x = rng() * w; const y = rng() * h; const r = w * 0.006 + rng() * w * 0.008;
+    g.strokeStyle = rng() < 0.5 ? 'rgba(196,178,255,0.35)'
+      : 'rgba(52,34,120,0.35)';
+    g.beginPath(); g.arc(x, y, r, rng() * 3, rng() * 3 + 2.4); g.stroke();
+  }
+  blotches(g, w, h, rng, 16, ['#7d63e0', '#553da8'], w * 0.06, w * 0.2, 0.28);
+  // Pliegues suaves diagonales.
+  for (let i = 0; i < 8; i += 1) {
+    const x = (i / 8) * w * 1.4 - w * 0.2;
+    const fold = g.createLinearGradient(x, 0, x + w * 0.15, 0);
+    fold.addColorStop(0, 'rgba(0,0,0,0)');
+    fold.addColorStop(0.5, 'rgba(24,12,70,0.20)');
+    fold.addColorStop(0.74, 'rgba(255,255,255,0.12)');
+    fold.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fold;
+    g.save(); g.translate(w / 2, h / 2); g.rotate(0.32);
+    g.fillRect(x - w / 2, -h, w * 0.15, h * 2); g.restore();
+  }
+  speckle(g, w, h, rng, 900, ['#8a74e8', '#46309a'], 0.5, 1.5, 0.35);
+}
+function paintShoeUpper(g, w, h) {
+  // Zapatilla rosa de malla/punto con banda lateral y costuras.
+  const rng = mulberry32(seedFrom('shoe-upper'));
+  g.fillStyle = '#f2579b'; g.fillRect(0, 0, w, h);
+  // Malla de puntos.
+  const step = Math.max(4, Math.round(w / 64));
+  for (let y = step / 2; y < h; y += step) {
+    for (let x = step / 2; x < w; x += step) {
+      g.fillStyle = ((x + y) / step) % 2 ? 'rgba(255,190,220,0.5)'
+        : 'rgba(170,40,100,0.45)';
+      g.beginPath(); g.arc(x, y, step * 0.2, 0, Math.PI * 2); g.fill();
+    }
+  }
+  blotches(g, w, h, rng, 12, ['#ff7eb2', '#d63d84'], w * 0.06, w * 0.18, 0.3);
+  // Banda lateral blanca curva.
+  g.fillStyle = 'rgba(255,255,255,0.94)';
+  g.beginPath();
+  g.moveTo(0, h * 0.8);
+  g.quadraticCurveTo(w * 0.45, h * 0.5, w, h * 0.66);
+  g.lineTo(w, h * 0.82);
+  g.quadraticCurveTo(w * 0.45, h * 0.68, 0, h * 0.94);
+  g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.85)';
+  g.lineWidth = Math.max(2, w / 200);
+  g.setLineDash([w * 0.025, w * 0.016]);
+  g.strokeRect(w * 0.05, h * 0.06, w * 0.9, h * 0.88);
+  g.setLineDash([]);
+  speckle(g, w, h, rng, 700, ['#ffb9d8', '#c22e74'], 0.5, 1.5, 0.35);
 }
 
 // Material con textura procedural cacheado por clave.
@@ -1927,6 +2239,34 @@ const GROUND_PAINTERS = {
     speckle(g, w, h, rng, 1000, ['#b89a76', '#ecdcc4', '#9a7a58'], 0.6, 2.2, 0.38);
     detailLayers(g, w, h, rng, '#d8c2ac', { grain: 550, grime: true, macroAlpha: 0.13 });
   },
+  nocturno: (g, w, h) => { // alfombra azul noche con lunas y estrellas
+    const rng = mulberry32(seedFrom('ground-nocturno'));
+    g.fillStyle = '#aeb8d8'; g.fillRect(0, 0, w, h);
+    blotches(g, w, h, rng, 40, ['#98a4c8', '#c2cbe4', '#8a96bc'],
+      w * 0.05, w * 0.2, 0.46);
+    // Estrellas y lunas crecientes tenues (el tinte pone el azul).
+    for (let i = 0; i < detailCount(w, 260); i += 1) {
+      const x = rng() * w; const y = rng() * h;
+      const r = w * (0.004 + rng() * 0.008);
+      g.fillStyle = 'rgba(255,255,255,0.85)';
+      g.beginPath();
+      g.moveTo(x, y - r * 2); g.lineTo(x + r * 0.55, y - r * 0.55);
+      g.lineTo(x + r * 2, y); g.lineTo(x + r * 0.55, y + r * 0.55);
+      g.lineTo(x, y + r * 2); g.lineTo(x - r * 0.55, y + r * 0.55);
+      g.lineTo(x - r * 2, y); g.lineTo(x - r * 0.55, y - r * 0.55);
+      g.closePath(); g.fill();
+    }
+    for (let i = 0; i < 7; i += 1) {
+      const x = rng() * w; const y = rng() * h; const r = w * 0.035;
+      g.fillStyle = 'rgba(255,240,190,0.9)';
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#aeb8d8';
+      g.beginPath(); g.arc(x + r * 0.45, y - r * 0.25, r * 0.82, 0, Math.PI * 2);
+      g.fill();
+    }
+    speckle(g, w, h, rng, 900, ['#8a96bc', '#ffffff', '#c2cbe4'], 0.6, 2, 0.4);
+    detailLayers(g, w, h, rng, '#98a4c8', { grain: 500, macroAlpha: 0.14 });
+  },
   path: (g, w, h) => { // adoquín/asfalto de pasillos y plaza
     const rng = mulberry32(seedFrom('ground-path'));
     g.fillStyle = '#5a4a96'; g.fillRect(0, 0, w, h);
@@ -2001,55 +2341,70 @@ const GROUND_PAINTERS = {
   }
 };
 
-// Textura de orbe: fondo con degradado y brillo (se tiñe con el color
-// de instancia) y la cara emoji en dos lados de la esfera. Dorados y
-// explosivos tienen su propio acabado (oro con destellos / dinamita).
+// Textura de ficha-meme (v0.10.0): moneda vertical compacta con
+// medallón, borde y cara grande legible en ambas caras del disco.
+// Dorada = oro con destellos; explosiva = borde rojo y banda TNT.
 function faceTexture(face, kind) {
   const w = texDim(1);
-  return canvasTexture(w, w / 2, (g, width, height) => {
-    const rng = mulberry32(seedFrom('face' + face + kind));
+  return canvasTexture(w, w, (g, width, height) => {
+    const rng = mulberry32(seedFrom('token' + face + kind));
+    const cx = width / 2; const cy = height / 2;
+    const R = width * 0.49;
+    // Fondo transparente fuera de la moneda (el disco recorta en círculo).
+    g.clearRect(0, 0, width, height);
+    const rim = g.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
     if (kind === 'golden') {
-      const grad = g.createLinearGradient(0, 0, width, height);
-      grad.addColorStop(0, '#ffe98a');
-      grad.addColorStop(0.3, '#f4b41e');
-      grad.addColorStop(0.55, '#ffd94d');
-      grad.addColorStop(0.8, '#f4b41e');
-      grad.addColorStop(1, '#ffe98a');
-      g.fillStyle = grad;
+      rim.addColorStop(0, '#fff3b0'); rim.addColorStop(0.55, '#f4b41e');
+      rim.addColorStop(1, '#b97a06');
     } else if (kind === 'explosive') {
-      g.fillStyle = '#f2e2d4';
-      g.fillRect(0, 0, width, height);
-      const stripes = 8;
-      for (let i = 0; i < stripes; i += 1) {
-        g.fillStyle = i % 2 ? '#d8402e' : '#f2e2d4';
-        g.fillRect(i * width / stripes, 0, width / stripes, height);
-      }
-      g.fillStyle = '#2c2c38';
-      g.fillRect(0, height * 0.42, width, height * 0.16);
-      g.fillStyle = '#ffd166';
-      g.font = '800 ' + Math.round(height * 0.11) + 'px system-ui, sans-serif';
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('💥 TNT 💥 TNT 💥 TNT 💥', width / 2, height * 0.505);
+      rim.addColorStop(0, '#ff9d76'); rim.addColorStop(0.55, '#d8402e');
+      rim.addColorStop(1, '#8a1c08');
     } else {
-      const grad = g.createRadialGradient(
-        width * 0.3, height * 0.3, width * 0.05,
-        width * 0.5, height * 0.5, width * 0.72);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.7, '#f2eefc');
-      grad.addColorStop(1, '#d9d2ee');
-      g.fillStyle = grad;
+      rim.addColorStop(0, '#ffffff'); rim.addColorStop(0.6, '#e9e2ff');
+      rim.addColorStop(1, '#b7a6e8');
     }
-    if (kind !== 'explosive') g.fillRect(0, 0, width, height);
-    speckle(g, width, height, rng, kind === 'golden' ? 160 : 90,
-      kind === 'golden' ? ['#ffffff', '#fff8d8'] : ['#cfc4ee', '#ffffff'],
-      0.8, kind === 'golden' ? 3.2 : 2, kind === 'golden' ? 0.9 : 0.5);
+    g.fillStyle = rim;
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+    // Muescas del borde de moneda.
+    g.strokeStyle = kind === 'golden' ? 'rgba(146,92,4,.65)'
+      : kind === 'explosive' ? 'rgba(90,16,4,.65)' : 'rgba(106,79,208,.5)';
+    g.lineWidth = width * 0.012;
+    for (let i = 0; i < 36; i += 1) {
+      const a = i / 36 * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * R * 0.93, cy + Math.sin(a) * R * 0.93);
+      g.lineTo(cx + Math.cos(a) * R * 0.995, cy + Math.sin(a) * R * 0.995);
+      g.stroke();
+    }
+    // Medallón interior con sombra y brillo.
+    g.fillStyle = 'rgba(43,26,82,.22)';
+    g.beginPath(); g.arc(cx, cy + R * 0.045, R * 0.8, 0, Math.PI * 2); g.fill();
+    const inner = g.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R * 0.82);
+    inner.addColorStop(0, '#ffffff');
+    inner.addColorStop(0.75, kind === 'golden' ? '#fff6cf' : '#f6f2ff');
+    inner.addColorStop(1, kind === 'golden' ? '#ffe08a' : '#ddd2f7');
+    g.fillStyle = inner;
+    g.beginPath(); g.arc(cx, cy, R * 0.8, 0, Math.PI * 2); g.fill();
+    g.lineWidth = width * 0.016;
+    g.strokeStyle = kind === 'golden' ? '#c8860a'
+      : kind === 'explosive' ? '#a82818' : 'rgba(106,79,208,.65)';
+    g.stroke();
+    // Anillo de puntos decorativo.
+    g.fillStyle = kind === 'golden' ? 'rgba(160,96,8,.85)' : 'rgba(106,79,208,.55)';
+    for (let d = 0; d < 20; d += 1) {
+      const a = d / 20 * Math.PI * 2;
+      g.beginPath();
+      g.arc(cx + Math.cos(a) * R * 0.88, cy + Math.sin(a) * R * 0.88,
+        width * 0.011, 0, Math.PI * 2);
+      g.fill();
+    }
     if (kind === 'golden') {
-      // Destellos de cuatro puntas.
       g.fillStyle = '#ffffff';
-      for (let i = 0; i < 26; i += 1) {
-        const x = rng() * width; const y = rng() * height;
-        const r = height * (0.02 + rng() * 0.045);
-        g.globalAlpha = 0.55 + rng() * 0.45;
+      for (let i = 0; i < 18; i += 1) {
+        const x = cx + (rng() - 0.5) * R * 1.5;
+        const y = cy + (rng() - 0.5) * R * 1.5;
+        const r = R * (0.03 + rng() * 0.06);
+        g.globalAlpha = 0.5 + rng() * 0.5;
         g.beginPath();
         g.moveTo(x, y - r); g.lineTo(x + r * 0.22, y - r * 0.22);
         g.lineTo(x + r, y); g.lineTo(x + r * 0.22, y + r * 0.22);
@@ -2059,40 +2414,26 @@ function faceTexture(face, kind) {
       }
       g.globalAlpha = 1;
     }
-    [0.25, 0.75].forEach((fx) => {
-      const cx = width * fx; const cy = height * 0.5;
-      // Medallón con borde y sombra suave tras la cara.
-      g.fillStyle = 'rgba(43,26,82,0.16)';
-      g.beginPath(); g.arc(cx, cy + height * 0.03, height * 0.4, 0, Math.PI * 2); g.fill();
-      g.fillStyle = kind === 'golden' ? 'rgba(255,248,216,0.92)' : 'rgba(255,255,255,0.94)';
-      g.beginPath(); g.arc(cx, cy, height * 0.4, 0, Math.PI * 2); g.fill();
-      // Anillo de puntos decorativo alrededor del medallón.
-      g.fillStyle = kind === 'golden' ? 'rgba(160,96,8,0.8)' : 'rgba(106,79,208,0.55)';
-      for (let d = 0; d < 18; d += 1) {
-        const ang = d / 18 * Math.PI * 2;
-        g.beginPath();
-        g.arc(cx + Math.cos(ang) * height * 0.455,
-          cy + Math.sin(ang) * height * 0.455, height * 0.016, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.lineWidth = Math.max(3, height * 0.022);
-      g.strokeStyle = kind === 'golden' ? '#c8860a'
-        : kind === 'explosive' ? '#a82818' : 'rgba(106,79,208,0.55)';
-      g.stroke();
-      g.font = Math.round(height * 0.62) +
-        'px system-ui, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(face, cx, cy + height * 0.03);
-      // Brillo especular pintado.
-      const shine = g.createRadialGradient(
-        cx - height * 0.18, cy - height * 0.22, 2,
-        cx - height * 0.18, cy - height * 0.22, height * 0.3);
-      shine.addColorStop(0, 'rgba(255,255,255,0.75)');
-      shine.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = shine;
-      g.beginPath(); g.arc(cx, cy, height * 0.4, 0, Math.PI * 2); g.fill();
-    });
-  }, { repeat: true });
+    // Cara grande y legible.
+    g.font = Math.round(R * 1.12) +
+      'px system-ui, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(face, cx, cy + R * 0.04);
+    if (kind === 'explosive') {
+      g.fillStyle = '#2c2c38';
+      g.beginPath(); g.roundRect(cx - R * 0.52, cy + R * 0.52, R * 1.04, R * 0.3, R * 0.12); g.fill();
+      g.fillStyle = '#ffd166';
+      g.font = '800 ' + Math.round(R * 0.24) + 'px system-ui, sans-serif';
+      g.fillText('💥 TNT', cx, cy + R * 0.68);
+    }
+    // Brillo especular pintado.
+    const shine = g.createRadialGradient(
+      cx - R * 0.38, cy - R * 0.45, 2, cx - R * 0.38, cy - R * 0.45, R * 0.62);
+    shine.addColorStop(0, 'rgba(255,255,255,.8)');
+    shine.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = shine;
+    g.beginPath(); g.arc(cx, cy, R * 0.8, 0, Math.PI * 2); g.fill();
+  });
 }
 function signTexture(lines, bg, fg, aspect) {
   const w = texDim(1);
@@ -2356,9 +2697,9 @@ const MAT = {
   metalLight: () => surfaceMaterial('metal-light', paintBrushedMetal('#9aa3b2'),
     { roughness: 0.35, metalness: 0.85, bump: 0.2 }),
   skin: () => surfaceMaterial('skin', paintSkin,
-    { roughness: 0.62, bump: 0.25, clearcoat: 0.25 }),
-  sleeve: () => surfaceMaterial('sleeve', paintFabric('#6a4fd0', '#ffd166'),
-    { roughness: 0.92, bump: 0.7 }),
+    { roughness: 0.58, bump: 0.42, clearcoat: 0.3, roughVar: true }),
+  sleeve: () => surfaceMaterial('sleeve', paintHoodie,
+    { roughness: 0.94, bump: 0.85 }),
   glove: () => surfaceMaterial('glove', paintFabric('#2c2c38', '#ffb020'),
     { roughness: 0.9, bump: 0.7 }),
   // Caja: etiqueta/cinta en los laterales y cinta alineada en la tapa
@@ -2726,14 +3067,14 @@ function buildIsland() {
     g.globalAlpha = 1;
     speckle(g, w, h, rng, 4200, ['#c0c0c0', '#ffffff', '#aeaeae'],
       0.6, 2.4, 0.45);
-  }, { scale: 2, repeat: true }), 64, 52);
+  }, { scale: 2, repeat: true }), 84, 68);
   const meadow = new THREE.Color(0x86b364);
   const meadowDry = new THREE.Color(0xb5bd7e);
   const pathCol = new THREE.Color(0x9a86cc);
   const rockCol = new THREE.Color(0x77688c);
   const sandCol = new THREE.Color(0xd9c49a);
   const tmp = new THREE.Color();
-  const geo = drapedGrid(-2080, 2080, -1680, 1680, high ? 24 : 40, 0, null,
+  const geo = drapedGrid(-2680, 2820, -2020, 2020, high ? 24 : 40, 0, null,
     (x, y, h) => {
       const n = 0.5 + 0.5 * Math.sin(x * 0.004 + Math.sin(y * 0.003) * 2.2);
       tmp.copy(meadow).lerp(meadowDry, n * 0.65);
@@ -2743,6 +3084,10 @@ function buildIsland() {
       });
       const pd = Terrain.pathDistance(x, y);
       if (pd < 110) tmp.lerp(pathCol, Terrain.smoothstep(110, 42, pd) * 0.9);
+      // Hierba pisada hacia los rincones ocultos: pista sutil que
+      // se pierde antes de llegar (no sale en el minimapa).
+      const hd = Terrain.hintPathDistance(x, y);
+      if (hd < 74) tmp.lerp(sandCol, Terrain.smoothstep(74, 26, hd) * 0.34);
       const sdf = Terrain.islandSDF(x, y);
       if (sdf > -130) tmp.lerp(sandCol, Terrain.smoothstep(-130, -30, sdf) * 0.55);
       if (sdf > -50) tmp.lerp(rockCol, Terrain.smoothstep(-50, 90, sdf));
@@ -2809,7 +3154,7 @@ function buildIsland() {
     }
   }, { repeat: true });
   const foamContour = Terrain.contourPoints(
-    (x, y) => Terrain.islandSDF(x, y) - 128, 0, 0, high ? 200 : 140, 2800);
+    (x, y) => Terrain.islandSDF(x, y) - 128, 0, 0, high ? 240 : 170, 3400);
   const foamStrip = (inner, outer, opacity) => {
     const n = foamContour.length;
     const positions = new Float32Array((n + 1) * 2 * 3);
@@ -2941,8 +3286,8 @@ function buildGroundDetail() {
     let guard = count * 30;
     while (pts.length < count && guard > 0) {
       guard -= 1;
-      const x = -1650 + rng() * 3300;
-      const y = -1280 + rng() * 2560;
+      const x = -2520 + rng() * 5300;
+      const y = -1920 + rng() * 3840;
       if (!Terrain.insideIsland(x, y, 55)) continue;
       if (Math.hypot(x, y) < 285) continue;
       if (accept && !accept(x, y)) continue;
@@ -2952,7 +3297,7 @@ function buildGroundDetail() {
   };
   const notPath = (x, y) => Terrain.pathDistance(x, y) > 62;
   // Hierba instanciada (más en Foro/WhatsApp, menos en neón/tarima).
-  const grassPts = scatter(high ? 1600 : 320, (x, y) => {
+  const grassPts = scatter(high ? 1900 : 380, (x, y) => {
     if (!notPath(x, y)) return false;
     const zone = Terrain.zoneAt(x, y);
     if (zone && (zone.id === 'parati' || zone.id === 'directo')) {
@@ -2995,7 +3340,7 @@ function buildGroundDetail() {
   });
   scene.add(grass);
   // Flores con tallo, pétalos aplanados y centro amarillo.
-  const flowerPts = scatter(high ? 440 : 100, notPath);
+  const flowerPts = scatter(high ? 520 : 120, notPath);
   const stems = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.016, 0.024, 0.42, 6),
     new THREE.MeshStandardMaterial({ color: 0x2e7a44, roughness: 0.95 }),
@@ -3034,8 +3379,10 @@ function buildGroundDetail() {
   scene.add(flowers);
   scene.add(flowerCenters);
   // Arbustos redondeados.
-  const bushPts = scatter(high ? 200 : 65, (x, y) =>
-    notPath(x, y) && !Terrain.terraceAt(x, y));
+  const awayFromSecrets = (x, y) => (DATA.SECRETS || []).every((secret) =>
+    Math.hypot(x - secret.x, y - secret.y) > 200);
+  const bushPts = scatter(high ? 240 : 80, (x, y) =>
+    notPath(x, y) && !Terrain.terraceAt(x, y) && awayFromSecrets(x, y));
   // Arbustos con volumen: dos masas deformadas solapadas por mata.
   const bushes = new THREE.InstancedMesh(
     deformGeometry(new THREE.IcosahedronGeometry(0.72, high ? 2 : 1), 0.17, 11),
@@ -3061,8 +3408,8 @@ function buildGroundDetail() {
   bushes.castShadow = true;
   scene.add(bushes);
   // Rocas: cerca del borde, terrazas y laderas (sin colisión).
-  const rockPts = scatter(high ? 240 : 85, (x, y) => {
-    if (!notPath(x, y)) return false;
+  const rockPts = scatter(high ? 290 : 100, (x, y) => {
+    if (!notPath(x, y) || !awayFromSecrets(x, y)) return false;
     const nearEdge = Terrain.islandSDF(x, y) > -330;
     const nearTerrace = Terrain.TERRACES.some((t) =>
       Math.hypot(x - t.x, y - t.y) < t.r + 130);
@@ -3288,6 +3635,228 @@ function refreshTerraces() {
   });
 }
 
+// ---------- Rincones ocultos (mapa grande v0.10.0) ----------
+// Claro tras el bosque (noroeste), cueva tras la cascada (suroeste)
+// y mirador en mesa alta (noreste, solo saltando). No salen en el
+// minimapa hasta descubrirlos; el marcador ✨ solo aparece tras el
+// descubrimiento y mientras el cofre de la temporada siga cerrado.
+let secretVisuals = {}; // id -> {lid, gem, marker}
+function buildSecretChest(secret, topY) {
+  const chest = new THREE.Group();
+  chest.position.set(secret.x * S, topY, secret.y * S);
+  chest.lookAt(0, topY, 0);
+  const chestWood = surfaceMaterial('chest-wood', paintWood('#8a5a30', true),
+    { roughness: 0.85, bump: 0.8 });
+  const goldMat = surfaceMaterial('chest-gold',
+    paintBrushedMetal('#e8b84b'), { roughness: 0.3, metalness: 0.9, bump: 0.15 });
+  chest.add(rbox(1.9, 1.05, 1.3, 0x8a5a30, 0, 0.53, 0,
+    { material: chestWood, radius: 0.15 }));
+  addContactShadow(chest, 0, 0.04, 0, 1.4, 1.05, 0.55);
+  const lid = new THREE.Group();
+  lid.position.set(0, 1.05, -0.65);
+  lid.add(rbox(1.98, 0.46, 1.38, 0x9c6a38, 0, 0.22, 0.65,
+    { material: chestWood }));
+  lid.add(box(2.04, 0.15, 0.22, 0xe8b84b, 0, 0.38, 1.22, { material: goldMat }));
+  chest.add(lid);
+  [-0.7, 0.7].forEach((x) => {
+    chest.add(box(0.2, 1.1, 1.36, 0xe8b84b, x, 0.55, 0, { material: goldMat }));
+  });
+  chest.add(box(0.38, 0.48, 0.13, 0xe8b84b, 0, 0.86, 0.7, { material: goldMat }));
+  const gem = ball(0.19, 0x7ee7ff, 0, 0.88, 0.82,
+    { emissive: 0x22b8e8, emissiveIntensity: 2.0 });
+  chest.add(gem);
+  const marker = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: signTexture(['✨ 🧰'], 'rgba(27,16,53,0.88)', '#ffd166'),
+    transparent: true, depthWrite: false }));
+  marker.scale.set(3.2, 1.6, 1);
+  marker.position.set(secret.x * S, topY + 3.4, secret.y * S);
+  marker.visible = false;
+  scene.add(marker);
+  secretVisuals[secret.id] = { lid, gem, marker };
+  return chest;
+}
+function buildBrokenSign(x, y, lines, tilt) {
+  const sign = new THREE.Group();
+  sign.add(cyl(0.08, 0.1, 2.4, 0x5a4632, 0, 1.2, 0, 10,
+    { material: MAT.woodDark() }));
+  const face = new THREE.MeshStandardMaterial({
+    map: signTexture(lines, '#4a3620', '#ffe9b8', 3.6 / 1.5),
+    roughness: 0.85 });
+  const board = new THREE.Mesh(roundedBoxGeometry(3.6, 1.5, 0.14, 0.07, 2),
+    [MAT.woodDark(), MAT.woodDark(), MAT.woodDark(), MAT.woodDark(),
+     face, MAT.woodDark()]);
+  board.position.y = 2.35;
+  board.rotation.z = tilt || 0;
+  board.castShadow = true;
+  sign.add(board);
+  sign.position.set(x * S, groundY(x, y), y * S);
+  sign.lookAt(0, groundY(x, y), 0);
+  scene.add(sign);
+  return sign;
+}
+function buildSecrets() {
+  const high = isHigh();
+  (DATA.SECRETS || []).forEach((secret) => {
+    const feature = Terrain.secretFeature(secret.id);
+    const topY = groundY(secret.x, secret.y);
+    const group = new THREE.Group();
+    const rng = mulberry32(secret.x * 5 - secret.y * 3);
+    group.add(buildSecretChest(secret, topY));
+    if (secret.id === 'claro-bosque') {
+      // Anillo denso de árboles con una abertura hacia el sureste
+      // (por donde llega la hierba pisada) y círculo de piedras.
+      const trees = high ? 18 : 13;
+      for (let i = 0; i < trees; i += 1) {
+        const angle = i / trees * Math.PI * 2;
+        const open = Math.atan2(0.72, 0.72); // hueco SE
+        let diff = Math.abs(angle - open) % (Math.PI * 2);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        if (diff < 0.34) continue;
+        const rr = secret.r * (0.92 + rng() * 0.22);
+        const tx = secret.x + Math.cos(angle) * rr;
+        const ty = secret.y + Math.sin(angle) * rr;
+        const scale = 1.15 + rng() * 0.8;
+        const trunk = cyl(0.2, 0.42, 2.6, 0x6e4f30, tx * S,
+          groundY(tx, ty) + 1.3 * scale, ty * S, 9,
+          { material: MAT.bark() });
+        trunk.scale.setScalar(scale);
+        group.add(trunk);
+        for (let b = 0; b < 3; b += 1) {
+          const crown = new THREE.Mesh(
+            deformGeometry(new THREE.IcosahedronGeometry(1.7, high ? 2 : 1),
+              0.16, secret.x + i * 3 + b), MAT.leaves());
+          crown.position.set(tx * S + (rng() - 0.5) * 1.6 * scale,
+            groundY(tx, ty) + (3.6 + b * 0.55) * scale,
+            ty * S + (rng() - 0.5) * 1.6 * scale);
+          crown.scale.setScalar(scale * (1.05 - b * 0.18));
+          crown.castShadow = true;
+          group.add(crown);
+        }
+      }
+      for (let i = 0; i < 12; i += 1) {
+        const angle = i / 12 * Math.PI * 2;
+        const sx = secret.x + Math.cos(angle) * 120;
+        const sy = secret.y + Math.sin(angle) * 120;
+        const stone = ball(0.42, 0x9a92b4, sx * S, groundY(sx, sy) + 0.22,
+          sy * S, { roughness: 0.95 });
+        stone.scale.set(1, 0.62, 1);
+        group.add(stone);
+      }
+      buildBrokenSign(secret.x + 330, secret.y + 300,
+        ['🌲 ¿…?', 'no hay nada'], 0.14);
+    } else if (secret.id === 'cueva-cascada') {
+      // Pared de rocas al oeste con cascada delante del cofre y poza.
+      const rockMat = surfaceMaterial('rock', (g, w, h) => {
+        g.fillStyle = '#8d84a0'; g.fillRect(0, 0, w, h);
+      }, { roughness: 0.98, bump: 1 });
+      for (let i = 0; i < (high ? 16 : 11); i += 1) {
+        const angle = Math.PI * (0.62 + i / 15 * 0.85); // arco oeste
+        const rr = secret.r * (0.78 + rng() * 0.2);
+        const rx = secret.x + Math.cos(angle) * rr;
+        const ry = secret.y + Math.sin(angle) * rr;
+        const rock = new THREE.Mesh(
+          deformGeometry(new THREE.IcosahedronGeometry(1.5, 1), 0.26,
+            secret.y + i * 7), rockMat);
+        const scale = 1.5 + rng() * 1.9;
+        rock.position.set(rx * S, groundY(rx, ry) + scale * 0.75, ry * S);
+        rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+        rock.scale.set(scale, scale * (1.15 + rng() * 0.7), scale);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        group.add(rock);
+      }
+      const fallTex = cachedTexture('waterfall', (g, w, h) => {
+        const r2 = mulberry32(seedFrom('waterfall'));
+        g.clearRect(0, 0, w, h);
+        for (let i = 0; i < detailCount(w, 220); i += 1) {
+          const x = r2() * w;
+          g.strokeStyle = 'rgba(190,230,255,' + (0.25 + r2() * 0.6) + ')';
+          g.lineWidth = 1 + r2() * 3;
+          g.beginPath();
+          g.moveTo(x, r2() * h * 0.3);
+          g.lineTo(x + (r2() - 0.5) * 8, h * (0.55 + r2() * 0.45));
+          g.stroke();
+        }
+      }, { repeat: true });
+      const fall = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 9.5),
+        new THREE.MeshBasicMaterial({
+          map: fallTex, transparent: true, opacity: 0.82,
+          depthWrite: false, side: THREE.DoubleSide }));
+      fall.position.set((secret.x - 150) * S, topY + 4.4, secret.y * S);
+      fall.rotation.y = Math.PI / 2;
+      fall.renderOrder = 3;
+      group.add(fall);
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(6.4, 30),
+        new THREE.MeshStandardMaterial({
+          color: 0x3f8fd8, transparent: true, opacity: 0.82,
+          roughness: 0.18, metalness: 0.1, envMapIntensity: 1.2,
+          emissive: 0x143a6e, emissiveIntensity: 0.35 }));
+      pond.rotation.x = -Math.PI / 2;
+      pond.position.set((secret.x - 60) * S, topY + 0.09, secret.y * S);
+      pond.receiveShadow = true;
+      group.add(pond);
+      onAmbient((t) => { fallTex.offset.y = -t * 0.55; });
+      buildBrokenSign(secret.x + 360, secret.y - 260,
+        ['💦 ¿agua?', 'por aquí no'], -0.12);
+    } else if (secret.id === 'mirador-dorado') {
+      // Mesa alta: piedras en el borde, telescopio y bandera.
+      for (let i = 0; i < 16; i += 1) {
+        const angle = i / 16 * Math.PI * 2;
+        const rx = secret.x + Math.cos(angle) * (secret.r - 18);
+        const ry = secret.y + Math.sin(angle) * (secret.r - 18);
+        const stone = ball(0.5, 0xa89cc0, rx * S, groundY(rx, ry) + 0.2,
+          ry * S, { roughness: 0.95 });
+        stone.scale.set(1, 0.6, 1);
+        group.add(stone);
+      }
+      const scope = new THREE.Group();
+      scope.position.set((secret.x + 90) * S, topY, (secret.y - 70) * S);
+      [-0.4, 0, 0.4].forEach((lx) => {
+        const leg = cyl(0.05, 0.07, 1.9, 0x3c3c50, lx * 0.7, 0.85, 0, 8,
+          { material: MAT.metalDark() });
+        leg.rotation.z = lx * 0.8;
+        scope.add(leg);
+      });
+      const tube = cyl(0.24, 0.32, 2.3, 0xe8b84b, 0, 1.95, 0, 16,
+        { material: surfaceMaterial('chest-gold',
+          paintBrushedMetal('#e8b84b'),
+          { roughness: 0.3, metalness: 0.9, bump: 0.15 }) });
+      tube.rotation.z = 1.05;
+      scope.add(tube);
+      scope.lookAt((secret.x + 900) * S, topY, (secret.y - 700) * S);
+      group.add(scope);
+      const pole = cyl(0.06, 0.08, 4.6, 0x5a4632,
+        (secret.x - 110) * S, topY + 2.3, (secret.y + 60) * S, 10,
+        { material: MAT.woodDark() });
+      group.add(pole);
+      const flag = box(1.9, 1.05, 0.07, 0xff5fa2,
+        (secret.x - 110) * S + 1.0, topY + 4.05, (secret.y + 60) * S,
+        { emissive: 0x8a1c4e, emissiveIntensity: 0.5 });
+      group.add(flag);
+      onAmbient((t) => {
+        flag.rotation.y = Math.sin(t * 2.2) * 0.24;
+        flag.scale.x = 1 + Math.sin(t * 3.1) * 0.05;
+      });
+      buildBrokenSign(secret.x - 40, secret.y + secret.r + 130,
+        ['🌅 ↑ ¿?', 'salta si puedes'], 0.1);
+    }
+    scene.add(group);
+  });
+  refreshSecrets();
+}
+function refreshSecrets() {
+  (DATA.SECRETS || []).forEach((secret) => {
+    const visual = secretVisuals[secret.id];
+    if (!visual) return;
+    const claimed = Boolean(state.secretsClaimed &&
+      state.secretsClaimed[secret.id]);
+    visual.lid.rotation.x = claimed ? -1.85 : 0;
+    visual.gem.visible = !claimed;
+    visual.marker.visible = !claimed &&
+      Logic.secretVisibleOnMinimap(state, secret.id);
+  });
+}
+
 function buildTerrain() {
   buildIsland();
   const high = (builtQuality || effectiveQuality()) === 'high';
@@ -3401,6 +3970,7 @@ function buildTerrain() {
   });
   buildGroundDetail();
   buildTerraces();
+  buildSecrets();
   buildFencesAndTrees();
 }
 
@@ -3703,6 +4273,40 @@ function buildZoneSetPiece(zone) {
           emissive: [0xff2a7a, 0x22b8e8, 0xffaa00][i],
           emissiveIntensity: 1.7, sharp: true }));
     });
+  } else if (zone.id === 'nocturno') {
+    // Luna creciente gigante con estrella colgando y cama de memes.
+    const moonMat = new THREE.MeshStandardMaterial({
+      color: 0xffe9a8, emissive: 0xcc9420, emissiveIntensity: 0.85,
+      roughness: 0.5 });
+    const moon = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.52, 14, 40, 4.1),
+      moonMat);
+    moon.position.set(-0.6, 2.9, -0.6);
+    moon.rotation.z = 2.25;
+    moon.castShadow = true;
+    group.add(moon);
+    group.add(tubeBetween(new THREE.Vector3(0.9, 4.5, -0.6),
+      new THREE.Vector3(0.9, 3.1, -0.6), 0.025, 0xfff1dd));
+    const star = ball(0.34, 0xffd166, 0.9, 2.85, -0.6,
+      { emissive: 0xcc8800, emissiveIntensity: 1.8 });
+    star.scale.set(1, 1, 0.45);
+    group.add(star);
+    const bedMat = surfaceMaterial('night-bed',
+      paintFabric('#3a4a8a', '#ffe9a8'), { roughness: 0.94, bump: 0.7 });
+    group.add(rbox(3.4, 0.55, 1.9, 0x3a4a8a, 0.4, 0.42, 0.9,
+      { material: bedMat, radius: 0.16 }));
+    group.add(rbox(1.0, 0.34, 1.3, 0xfff6dd, -0.95, 0.82, 0.9,
+      { radius: 0.14 }));
+    group.add(rbox(0.22, 1.5, 1.9, 0x5a4632, -1.45, 0.85, 0.9,
+      { material: MAT.woodDark(), radius: 0.08 }));
+    const lamp = ball(0.3, 0xffe9a8, 2.35, 1.55, 0.4,
+      { emissive: 0xffc94d, emissiveIntensity: 2.0 });
+    group.add(lamp);
+    group.add(cyl(0.06, 0.09, 1.35, 0x2c2c38, 2.35, 0.68, 0.4, 10,
+      { material: darkMat }));
+    onAmbient((t) => {
+      moonMat.emissiveIntensity = 0.75 + Math.sin(t * 1.3) * 0.18;
+      star.position.y = 2.85 + Math.sin(t * 1.7) * 0.09;
+    });
   } else {
     // Estudio de directo: paneles acústicos, silla gaming, micrófono
     // con brazo, focos y cartel ON AIR.
@@ -4002,6 +4606,19 @@ function buildZoneDecor(zone) {
       prop.add(screen);
       prop.add(cyl(0.07, 0.09, 0.5, 0x333344, 0, 0.25, 0, 10,
         { material: MAT.metalDark() }));
+    } else if (zone.id === 'nocturno') {
+      // Farolillo-luna sobre poste con estrella.
+      prop.add(cyl(0.07, 0.09, 2.3, 0x2c2c38, 0, 1.15, 0, 10,
+        { material: MAT.metalDark() }));
+      const lantern = ball(0.52, 0xffe9a8, 0, 2.65, 0,
+        { emissive: 0xcc9420, emissiveIntensity: 1.5 });
+      lantern.scale.set(1, 1, 0.55);
+      prop.add(lantern);
+      const cut = ball(0.44, 0x2b3a6e, 0.3, 2.82, 0.12);
+      cut.scale.set(1, 1, 0.4);
+      prop.add(cut);
+      prop.add(ball(0.13, 0xffd166, 0.62, 2.05, 0,
+        { emissive: 0xcc8800, emissiveIntensity: 1.8 }));
     } else {
       // Foco/cámara de directo sobre trípode con lente y piloto REC.
       [-0.42, 0, 0.42].forEach((lx) => {
@@ -4053,7 +4670,7 @@ function buildZoneDecor(zone) {
 function buildFencesAndTrees() {
   // Valla de madera siguiendo el contorno orgánico de la isla.
   const contour = Terrain.contourPoints(
-    (x, y) => Terrain.islandSDF(x, y) + 30, 0, 0, 150, 2800);
+    (x, y) => Terrain.islandSDF(x, y) + 30, 0, 0, 196, 3400);
   const fenceRng = mulberry32(60606);
   const postMesh = new THREE.InstancedMesh(
     roundedBoxGeometry(0.3, 2.4, 0.3, 0.1, 2), MAT.woodDark(), contour.length);
@@ -4112,18 +4729,22 @@ function buildFencesAndTrees() {
   // colina del Foro y salpicados por pasillos y bordes.
   const rng = mulberry32(424242);
   const trees = [];
-  let guard = 4000;
-  while (trees.length < 120 && guard > 0) {
+  let guard = 7000;
+  while (trees.length < 155 && guard > 0) {
     guard -= 1;
     const inForo = trees.length < 42;
     const x = inForo ? -1520 + rng() * 1120
-      : -1650 + rng() * 3300;
+      : -2520 + rng() * 5300;
     const y = inForo ? -1140 + rng() * 800
-      : -1280 + rng() * 2560;
+      : -1920 + rng() * 3840;
     if (!Terrain.insideIsland(x, y, 70)) continue;
     if (Math.hypot(x, y) < 400) continue;
     if (Terrain.pathDistance(x, y) < 105) continue;
     if (Terrain.terraceAt(x, y)) continue;
+    // El centro de cada rincón oculto queda despejado para su cofre
+    // (el bosque denso del claro lo pone buildSecrets en anillo).
+    if ((DATA.SECRETS || []).some((secret) =>
+      Math.hypot(x - secret.x, y - secret.y) < 210)) continue;
     const zone = Terrain.zoneAt(x, y);
     if (zone && zone.id !== 'foro' && rng() < 0.82) continue;
     if (zone && zone.id === 'foro' && rng() < 0.35) continue;
@@ -4685,7 +5306,19 @@ function drawBillboard(bb) {
   const w = bb.canvas.width; const h = bb.canvas.height;
   const cards = unlockedCards().filter((c) => c.recreation ||
     (c.media && c.media.type === 'image'));
-  g.fillStyle = '#1b1035'; g.fillRect(0, 0, w, h);
+  // Fondo que rellena el hueco del contain: degradado + confeti.
+  const bg = g.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#2b1a52'); bg.addColorStop(0.55, '#1b1035');
+  bg.addColorStop(1, '#3a1c5e');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  const rng = mulberry32(seedFrom('billboard-bg'));
+  for (let i = 0; i < 70; i += 1) {
+    g.fillStyle = ['rgba(255,209,102,.35)', 'rgba(126,231,135,.3)',
+      'rgba(255,95,162,.3)', 'rgba(159,216,255,.3)'][i % 4];
+    g.beginPath();
+    g.arc(rng() * w, rng() * (h - 64), 2 + rng() * 4, 0, Math.PI * 2);
+    g.fill();
+  }
   if (!cards.length) {
     g.font = '110px system-ui, "Segoe UI Emoji", sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -4697,23 +5330,35 @@ function drawBillboard(bb) {
     g.fillText('Desbloquea tarjetas jugando', w / 2, h * 0.8);
   } else {
     const card = cards[(memeScreenIndex + bb.offset) % cards.length];
+    const areaH = h - 64;
     if (card.recreation) {
-      drawRecreation(g, w, h - 64, card.recreation);
+      drawRecreation(g, w, areaH, card.recreation, card);
     } else {
       const img = memeImage(card.media.src);
       if (img.complete && img.naturalWidth) {
-        const scale = Math.max(w / img.naturalWidth, (h - 64) / img.naturalHeight);
-        const dw = img.naturalWidth * scale; const dh = img.naturalHeight * scale;
-        g.drawImage(img, (w - dw) / 2, ((h - 64) - dh) / 2, dw, dh);
+        // CONTAIN (v0.10.0): el meme entra COMPLETO, sin recorte;
+        // el fondo de confeti rellena las bandas que sobren.
+        const fit = Logic.fitContain(img.naturalWidth, img.naturalHeight, w, areaH);
+        g.save();
+        g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 18;
+        g.drawImage(img, fit.x, fit.y, fit.w, fit.h);
+        g.restore();
+        g.strokeStyle = 'rgba(255,209,102,.85)'; g.lineWidth = 4;
+        g.strokeRect(fit.x + 2, fit.y + 2, fit.w - 4, fit.h - 4);
       } else {
         g.font = '90px system-ui, sans-serif';
         g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText('🖼️', w / 2, (h - 64) / 2);
+        g.fillText('🖼️', w / 2, areaH / 2);
       }
     }
     g.fillStyle = 'rgba(27,16,53,.94)'; g.fillRect(0, h - 64, w, 64);
     g.fillStyle = '#ffd166';
-    g.font = '800 34px system-ui, sans-serif';
+    let size = 34;
+    g.font = '800 ' + size + 'px system-ui, sans-serif';
+    while (g.measureText('🃏 ' + card.name).width > w - 24 && size > 16) {
+      size -= 2;
+      g.font = '800 ' + size + 'px system-ui, sans-serif';
+    }
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('🃏 ' + card.name, w / 2, h - 32);
   }
@@ -4783,7 +5428,7 @@ function buildHubVideoScreen() {
     g.font = '800 ' + Math.round(40 * k) + 'px system-ui, sans-serif';
     g.fillText('Cine de memes', w / 2, h * 0.68);
     g.font = '600 ' + Math.round(30 * k) + 'px system-ui, sans-serif';
-    g.fillText('Desbloquea un vídeo para verlo aquí', w / 2, h * 0.8);
+    g.fillText('Desbloquea un vídeo para verlo entero aquí', w / 2, h * 0.8);
   });
   const video = document.createElement('video');
   video.muted = true;
@@ -4792,17 +5437,27 @@ function buildHubVideoScreen() {
   video.preload = 'metadata';
   const videoTexture = new THREE.VideoTexture(video);
   videoTexture.colorSpace = THREE.SRGBColorSpace;
-  // Recorte «cover» según el aspecto real del vídeo: sin estirar.
-  video.addEventListener('loadedmetadata', () => {
-    const va = video.videoWidth / Math.max(1, video.videoHeight);
-    const pa = width / height;
-    if (va > pa) {
-      videoTexture.repeat.set(pa / va, 1);
-      videoTexture.offset.set((1 - pa / va) / 2, 0);
-    } else {
-      videoTexture.repeat.set(1, va / pa);
-      videoTexture.offset.set(0, (1 - va / pa) / 2);
+  // CONTAIN (v0.10.0): el plano se escala al aspecto real del vídeo
+  // dentro del marco; el vídeo se ve COMPLETO, sin recorte, y el
+  // fondo oscuro con confeti rellena las bandas.
+  const backdropTex = canvasTexture(texDim(1), texDim(1) * 0.75, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#2b1a52'); grad.addColorStop(1, '#170b33');
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    const rng = mulberry32(seedFrom('video-backdrop'));
+    for (let i = 0; i < 90; i += 1) {
+      g.fillStyle = ['rgba(255,209,102,.4)', 'rgba(255,95,162,.35)',
+        'rgba(126,231,135,.3)'][i % 3];
+      g.beginPath(); g.arc(rng() * w, rng() * h, 2 + rng() * 5, 0, Math.PI * 2); g.fill();
     }
+  });
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+    new THREE.MeshBasicMaterial({ map: backdropTex, toneMapped: false }));
+  backdrop.position.set(0, 2.4 + height / 2, 0.03);
+  group.add(backdrop);
+  video.addEventListener('loadedmetadata', () => {
+    const fit = Logic.fitContain(video.videoWidth, video.videoHeight, width, height);
+    screen.scale.set(fit.w / width, fit.h / height, 1);
   });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
     new THREE.MeshBasicMaterial({ map: placeholder, toneMapped: false }));
@@ -4856,33 +5511,40 @@ function updateMemeScreens(dt) {
   refreshMemeScreens();
 }
 
-// Memes: un InstancedMesh por cara (10) + dorados + explosivos.
+// Fichas-meme (v0.10.0): por cara/tipo, un InstancedMesh de discos
+// con la cara (doble cara) y otro de bordes cilíndricos teñidos por
+// zona. Compactas (0,68 m) frente al orbe de 0,92 m: cabe el doble
+// de memes en el mismo campo sin disparar triángulos.
 function memeOrbMaterial(key) {
   const face = key === 'golden' ? '🌟' : key === 'explosive' ? '🧨' : key;
   const map = faceTexture(face, key);
   const high = (builtQuality || effectiveQuality()) === 'high';
   const params = {
     map,
-    bumpMap: bumpTexture(map),
-    bumpScale: 0.2,
-    roughnessMap: roughnessTexture(map),
-    envMapIntensity: key === 'golden' ? 1.35 : 0.8,
-    roughness: key === 'golden' ? 0.26 : key === 'explosive' ? 0.42 : 0.34,
-    metalness: key === 'golden' ? 0.72 : 0.04,
+    transparent: false,
+    alphaTest: 0.5,
+    side: THREE.DoubleSide,
+    roughness: key === 'golden' ? 0.28 : 0.38,
+    metalness: key === 'golden' ? 0.55 : 0.08,
     emissive: key === 'golden' ? 0xcc8800
-      : key === 'explosive' ? 0x8a1c08 : 0x1a1430,
+      : key === 'explosive' ? 0x8a1c08 : 0x14102a,
     emissiveMap: map,
-    emissiveIntensity: key === 'golden' ? 0.5
-      : key === 'explosive' ? 0.42 : 0.16
+    emissiveIntensity: key === 'golden' ? 0.45
+      : key === 'explosive' ? 0.4 : 0.22,
+    envMapIntensity: key === 'golden' ? 1.3 : 0.8
   };
-  // Brillo tipo caramelo en calidad alta (clearcoat); en baja, estándar.
   return high
     ? new THREE.MeshPhysicalMaterial(Object.assign(params, {
-      clearcoat: key === 'golden' ? 0.9 : 0.65, clearcoatRoughness: 0.28 }))
+      clearcoat: key === 'golden' ? 0.9 : 0.6, clearcoatRoughness: 0.3 }))
     : new THREE.MeshStandardMaterial(params);
 }
 function buildMemeMeshes() {
-  const geo = new THREE.SphereGeometry(0.46, isHigh() ? 18 : 14, isHigh() ? 13 : 10);
+  const seg = isHigh() ? 22 : 16;
+  const discGeo = new THREE.CircleGeometry(DATA.COLLECTIBLE.radius, seg);
+  const rimGeo = new THREE.CylinderGeometry(
+    DATA.COLLECTIBLE.radius, DATA.COLLECTIBLE.radius,
+    DATA.COLLECTIBLE.thickness, seg, 1, true);
+  rimGeo.rotateX(Math.PI / 2); // eje del cilindro hacia el espectador
   const groups = new Map();
   DATA.MEME_FACES.forEach((face) => groups.set(face, []));
   groups.set('golden', []);
@@ -4893,18 +5555,28 @@ function buildMemeMeshes() {
   });
   groups.forEach((list, key) => {
     if (!list.length) return;
-    const material = memeOrbMaterial(key);
-    const mesh = new THREE.InstancedMesh(geo, material, list.length);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.castShadow = true;
-    mesh.frustumCulled = false;
+    const disc = new THREE.InstancedMesh(discGeo, memeOrbMaterial(key), list.length);
+    const rimMat = new THREE.MeshStandardMaterial({
+      roughness: key === 'golden' ? 0.3 : 0.45,
+      metalness: key === 'golden' ? 0.7 : 0.25,
+      emissive: key === 'golden' ? 0x8a5a00 : key === 'explosive' ? 0x6e1406 : 0x100c24,
+      emissiveIntensity: 0.5
+    });
+    const rim = new THREE.InstancedMesh(rimGeo, rimMat, list.length);
+    [disc, rim].forEach((mesh) => {
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      memeMeshes.push(mesh);
+    });
     list.forEach((meme, i) => {
-      meme.mesh = mesh;
+      meme.mesh = disc;
+      meme.rimMesh = rim;
       meme.instanceId = i;
       meme.hidden3d = false;
+      meme.matrixSet = false;
     });
-    scene.add(mesh);
-    memeMeshes.push(mesh);
   });
   refreshMemeColors();
 }
@@ -4917,7 +5589,14 @@ function memeInstanceColor(meme) {
 }
 function refreshMemeColors() {
   memes.forEach((meme) => {
-    if (meme.mesh) meme.mesh.setColorAt(meme.instanceId, memeInstanceColor(meme));
+    if (meme.mesh) {
+      const locked = !state.zones[meme.zoneId].unlocked;
+      meme.mesh.setColorAt(meme.instanceId,
+        locked ? tmpColor.setHSL(0, 0, 0.45) : tmpColor.setHSL(0, 0, 1));
+    }
+    if (meme.rimMesh) {
+      meme.rimMesh.setColorAt(meme.instanceId, memeInstanceColor(meme));
+    }
   });
   memeMeshes.forEach((mesh) => {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -4956,7 +5635,8 @@ function refreshZoneVisuals() {
 }
 
 function buildFlyingPool() {
-  const geo = new THREE.SphereGeometry(0.4, isHigh() ? 16 : 12, isHigh() ? 12 : 9);
+  const geo = new THREE.CylinderGeometry(0.34, 0.34, 0.1, isHigh() ? 20 : 14);
+  geo.rotateX(Math.PI / 2);
   for (let i = 0; i < 70; i += 1) {
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
       roughness: 0.5, emissive: 0x332200, emissiveIntensity: 0.4 }));
@@ -5223,60 +5903,248 @@ function ensureBotModels() {
 }
 
 // Herramienta en primera persona (viewmodel) según nivel, con brazos
-// con manga de sudadera y manos con dedos agarrando cada herramienta.
-function buildHand(side) {
+// con manga de sudadera y manos articuladas agarrando cada herramienta.
+// Mano creíble (v0.10): palma con volumen y eminencias, dedos con
+// tres falanges y nudillos, uñas, pulgar opuesto y poses por agarre.
+const handRigs = [];
+function nailMaterial() {
+  return surfaceMaterial('nail', (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#f6d9c8');
+    grad.addColorStop(0.75, '#eec3ac');
+    grad.addColorStop(1, '#ffffff');
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    const rng = mulberry32(seedFrom('nail'));
+    speckle(g, w, h, rng, 160, ['#e8b498', '#fff2e8'], 0.5, 1.4, 0.35);
+  }, { roughness: 0.32, bump: 0.12, clearcoat: 0.8 });
+}
+function skinShadowMaterial() {
+  return surfaceMaterial('skin-shadow', (g, w, h) => {
+    g.fillStyle = '#d99668'; g.fillRect(0, 0, w, h);
+    const rng = mulberry32(seedFrom('skin-shadow'));
+    speckle(g, w, h, rng, 2400, ['#c07c4e', '#eab088'], 0.4, 1.3, 0.4);
+    blotches(g, w, h, rng, 12, ['#cd8a5c', '#e2a276'], w * 0.05, w * 0.16, 0.3);
+  }, { roughness: 0.66, bump: 0.4 });
+}
+// Segmento de dedo: cápsula a lo largo de -z desde la articulación.
+function fingerSegment(len, radius, material) {
+  const seg = isHigh() ? 12 : 9;
+  const mesh = new THREE.Mesh(
+    new THREE.CapsuleGeometry(radius, Math.max(0.008, len - radius * 1.1),
+      4, seg), material || MAT.skin());
+  mesh.position.z = -len / 2;
+  mesh.rotation.x = Math.PI / 2;
+  mesh.scale.y = 1;
+  return mesh;
+}
+function buildFinger(length, radius, curls, spread) {
+  // Tres falanges encadenadas; curls = flexión de cada articulación.
+  const root = new THREE.Group();
+  root.rotation.y = spread || 0;
+  const joints = [];
+  let parent = root;
+  const fractions = [0.42, 0.33, 0.25];
+  fractions.forEach((frac, i) => {
+    const joint = new THREE.Group();
+    if (i > 0) joint.position.z = -length * fractions[i - 1];
+    joint.rotation.x = -curls[i];
+    joint.userData.baseCurl = -curls[i];
+    joint.userData.curlWeight = [0.55, 0.85, 0.6][i];
+    const r = radius * (1 - i * 0.14);
+    const len = length * frac;
+    joint.add(fingerSegment(len, r));
+    // Nudillo con volumen y pliegue.
+    const knuckle = ball(r * 1.12, 0xf2b98a, 0, r * 0.18, -len * 0.08,
+      { material: MAT.skin() });
+    knuckle.scale.set(1.05, 0.82, 1.15);
+    joint.add(knuckle);
+    if (i < 2) {
+      const crease = new THREE.Mesh(
+        new THREE.TorusGeometry(r * 0.96, r * 0.16, 6, 14),
+        skinShadowMaterial());
+      crease.position.z = -len * 0.94;
+      joint.add(crease);
+    }
+    if (i === 2) {
+      // Yema redondeada + uña con borde libre.
+      const tip = ball(r * 0.98, 0xf2b98a, 0, -r * 0.1, -len * 0.92,
+        { material: MAT.skin() });
+      tip.scale.set(0.95, 0.9, 1.1);
+      joint.add(tip);
+      const nail = ball(r * 0.82, 0xf6d9c8, 0, r * 0.78, -len * 0.78,
+        { material: nailMaterial() });
+      nail.scale.set(0.92, 0.34, 1.25);
+      nail.rotation.x = -0.28;
+      joint.add(nail);
+    }
+    parent.add(joint);
+    joints.push(joint);
+    parent = joint;
+  });
+  root.userData.joints = joints;
+  return root;
+}
+const HAND_POSES = {
+  // Agarre cerrado sobre empuñadura.
+  grip: { curls: [1.18, 1.32, 0.95], thumb: [0.75, 0.85], spread: 0.03 },
+  // Mano abierta alcanzando (recogida manual): dedos extendidos.
+  open: { curls: [0.16, 0.24, 0.18], thumb: [0.3, 0.35], spread: 0.11 },
+  // Apoyo bajo el cañón/depósito: dedos curvados hacia arriba.
+  support: { curls: [0.72, 0.85, 0.6], thumb: [0.55, 0.6], spread: 0.06 }
+};
+function buildHand(side, poseName) {
+  const pose = HAND_POSES[poseName || 'grip'];
   const hand = new THREE.Group();
-  const palm = ball(0.085, 0xf2b98a, 0, 0, 0, { material: MAT.skin() });
-  palm.scale.set(0.92, 0.62, 1.15);
+  hand.name = 'hand-rig';
+  const skin = MAT.skin();
+  // Palma con volumen: dorso domado, palma y eminencias tenar/hipotenar.
+  const palm = ball(0.084, 0xf2b98a, 0, 0, 0.008, { material: skin });
+  palm.scale.set(0.94, 0.58, 1.22);
   hand.add(palm);
-  // Cuatro dedos curvados sobre el agarre + pulgar.
-  for (let i = 0; i < 4; i += 1) {
-    const finger = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.021, 0.075, 4, 10), MAT.skin());
-    finger.position.set(-0.048 + i * 0.032, -0.045, -0.055);
-    finger.rotation.x = 1.85;
-    finger.rotation.z = (i - 1.5) * 0.09;
+  const back = ball(0.078, 0xf2b98a, 0, 0.026, -0.01, { material: skin });
+  back.scale.set(0.9, 0.5, 1.12);
+  hand.add(back);
+  const thenar = ball(0.052, 0xf2b98a, side * 0.045, -0.02, 0.028,
+    { material: skin });
+  thenar.scale.set(0.85, 0.72, 1.35);
+  thenar.rotation.y = side * -0.4;
+  hand.add(thenar);
+  const hypo = ball(0.046, 0xf2b98a, side * -0.05, -0.022, 0.01,
+    { material: skin });
+  hypo.scale.set(0.8, 0.68, 1.3);
+  hand.add(hypo);
+  // Muñeca que entra en el puño de la sudadera.
+  const wrist = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.042, 0.07, 4, isHigh() ? 12 : 9), skin);
+  wrist.position.set(0, -0.004, 0.115);
+  wrist.rotation.x = Math.PI / 2.25;
+  wrist.scale.set(1.12, 1, 0.82);
+  hand.add(wrist);
+  // Cuatro dedos con longitudes reales (medio el más largo).
+  const fingers = [
+    { len: 0.108, r: 0.0185 }, // índice
+    { len: 0.122, r: 0.019 },  // medio
+    { len: 0.112, r: 0.018 },  // anular
+    { len: 0.088, r: 0.0155 }  // meñique
+  ];
+  const joints = [];
+  fingers.forEach((f, i) => {
+    const fromThumb = side > 0 ? i : 3 - i;
+    const x = (fromThumb - 1.5) * 0.037 * (side > 0 ? 1 : 1);
+    const finger = buildFinger(f.len, f.r,
+      pose.curls.map((c) => c * (1 + (i - 1.5) * 0.05)),
+      (fromThumb - 1.5) * pose.spread);
+    finger.position.set(side > 0 ? x : -x, -0.012 - Math.abs(i - 1.5) * 0.004,
+      -0.088);
     hand.add(finger);
-    const tip = ball(0.022, 0xf2b98a, -0.048 + i * 0.032, -0.085, -0.012,
-      { material: MAT.skin() });
-    hand.add(tip);
-    const knuckle = ball(0.026, 0xf2b98a, -0.048 + i * 0.032, -0.018, -0.082,
-      { material: MAT.skin() });
-    knuckle.scale.y = 0.8;
-    hand.add(knuckle);
-  }
-  const thumb = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.024, 0.07, 4, 10), MAT.skin());
-  thumb.position.set(side * 0.075, -0.02, -0.03);
-  thumb.rotation.set(0.9, 0, side * -0.85);
-  hand.add(thumb);
+    joints.push(...finger.userData.joints);
+  });
+  // Pulgar opuesto: dos falanges cruzando el frente del agarre.
+  const thumbRoot = new THREE.Group();
+  thumbRoot.position.set(side * 0.068, -0.026, -0.018);
+  thumbRoot.rotation.set(-0.35, side * 0.95, side * -0.55);
+  const thumbJoints = [];
+  let thumbParent = thumbRoot;
+  [0.058, 0.048].forEach((len, i) => {
+    const joint = new THREE.Group();
+    if (i > 0) joint.position.z = -0.058;
+    joint.rotation.x = -pose.thumb[i];
+    joint.userData.baseCurl = -pose.thumb[i];
+    joint.userData.curlWeight = 0.5;
+    const r = 0.021 - i * 0.003;
+    joint.add(fingerSegment(len, r));
+    const knuckle = ball(r * 1.1, 0xf2b98a, 0, r * 0.15, -len * 0.1,
+      { material: skin });
+    knuckle.scale.set(1.05, 0.85, 1.1);
+    joint.add(knuckle);
+    if (i === 1) {
+      const tip = ball(r * 0.98, 0xf2b98a, 0, -r * 0.08, -len * 0.92,
+        { material: skin });
+      joint.add(tip);
+      const nail = ball(r * 0.85, 0xf6d9c8, 0, r * 0.8, -len * 0.76,
+        { material: nailMaterial() });
+      nail.scale.set(0.95, 0.34, 1.2);
+      nail.rotation.x = -0.3;
+      joint.add(nail);
+    }
+    thumbParent.add(joint);
+    thumbJoints.push(joint);
+    thumbParent = joint;
+  });
+  hand.add(thumbRoot);
+  joints.push(...thumbJoints);
+  hand.userData.joints = joints;
+  hand.userData.pose = poseName || 'grip';
+  hand.userData.phase = Math.random() * Math.PI * 2;
+  handRigs.push(hand);
   return hand;
 }
-function addArm(group, grip, side) {
-  // Antebrazo con manga desde abajo-fuera hasta la mano que agarra.
+function addArm(group, grip, side, poseName) {
+  // Antebrazo con manga de sudadera (perfil con volumen, no cilindro
+  // pelado): felpa, costura lateral y pliegues cerca del puño.
   const elbow = new THREE.Vector3(
-    grip.x + side * 0.34, grip.y - 0.62, grip.z + 0.46);
-  const wrist = new THREE.Vector3(grip.x, grip.y + 0.02, grip.z + 0.1);
+    grip.x + side * 0.36, grip.y - 0.66, grip.z + 0.5);
+  const wrist = new THREE.Vector3(grip.x, grip.y + 0.015, grip.z + 0.13);
   const dir = wrist.clone().sub(elbow);
   const len = dir.length();
+  const dirN = dir.clone().normalize();
+  const profile = [
+    [0.001, -0.5], [0.1, -0.5], [0.128, -0.34], [0.118, -0.1],
+    [0.104, 0.18], [0.094, 0.38], [0.088, 0.5], [0.001, 0.5]
+  ].map(([r, y]) => new THREE.Vector2(r, y * len));
   const sleeve = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.085, 0.115, len, 14), MAT.sleeve());
+    new THREE.LatheGeometry(profile, isHigh() ? 20 : 14), MAT.sleeve());
   sleeve.position.copy(elbow).add(wrist).multiplyScalar(0.5);
-  sleeve.quaternion.setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0), dir.normalize());
+  sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirN);
   group.add(sleeve);
-  // Puño de la sudadera con franja.
-  const cuffDir = wrist.clone().sub(elbow).normalize();
+  // Costura lateral de la manga (hilo amarillo) siguiendo el brazo.
+  const seamOffset = new THREE.Vector3(side * 0.1, 0.045, 0);
+  const seam = tubeBetween(
+    elbow.clone().add(seamOffset).addScaledVector(dirN, len * 0.08),
+    wrist.clone().add(seamOffset.clone().multiplyScalar(0.82))
+      .addScaledVector(dirN, -len * 0.16),
+    0.006, 0xffd166, { material: surfaceMaterial('sleeve-stitch',
+      paintFabric('#ffd166', null), { roughness: 0.9, bump: 0.5 }),
+      segments: 6, taper: 1 });
+  group.add(seam);
+  // Pliegues de tela cerca del puño (anillos torcidos suaves).
+  [0.16, 0.23].forEach((back, i) => {
+    const fold = new THREE.Mesh(
+      new THREE.TorusGeometry(0.096 - i * 0.004, 0.014, 8,
+        isHigh() ? 22 : 15), MAT.sleeve());
+    fold.position.copy(wrist).addScaledVector(dirN, -back);
+    fold.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dirN);
+    fold.scale.set(1, 0.92, 1);
+    group.add(fold);
+  });
+  // Puño elástico acanalado con franja, y sombra de contacto en la piel.
+  const cuffProfile = [
+    [0.001, -0.065], [0.092, -0.065], [0.1, -0.03], [0.098, 0.02],
+    [0.09, 0.055], [0.001, 0.055]
+  ].map(([r, y]) => new THREE.Vector2(r, y));
   const cuff = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.098, 0.1, 0.11, 14),
-    surfaceMaterial('cuff', paintFabric('#4a34a8', '#ffd166'),
-      { roughness: 0.92, bump: 0.7 }));
-  cuff.position.copy(wrist).addScaledVector(cuffDir, -0.05);
-  cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), cuffDir);
+    new THREE.LatheGeometry(cuffProfile, isHigh() ? 20 : 14),
+    surfaceMaterial('cuff', (g, w, h) => {
+      paintHoodie(g, w, h);
+      g.fillStyle = 'rgba(30,16,80,0.55)';
+      g.fillRect(0, 0, w, h * 0.16);
+      // Canalé vertical del puño elástico.
+      const step = Math.max(3, Math.round(w / 72));
+      for (let x = 0; x < w; x += step) {
+        g.fillStyle = (x / step) % 2 ? 'rgba(255,255,255,0.13)'
+          : 'rgba(20,10,60,0.22)';
+        g.fillRect(x, 0, step / 2, h);
+      }
+      g.fillStyle = '#ffd166';
+      g.fillRect(0, h * 0.8, w, h * 0.07);
+    }, { roughness: 0.94, bump: 0.9 }));
+  cuff.position.copy(wrist).addScaledVector(dirN, -0.045);
+  cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirN);
   group.add(cuff);
-  const hand = buildHand(side);
+  const hand = buildHand(side, poseName);
   hand.position.copy(grip);
-  hand.rotation.set(0.35, side * -0.25, side * 0.15);
+  hand.rotation.set(0.32, side * -0.22, side * 0.14);
+  hand.userData.baseRotation = hand.rotation.clone();
   group.add(hand);
   return hand;
 }
@@ -5284,8 +6152,8 @@ function buildToolModels() {
   const builders = {
     manos: () => {
       const g = new THREE.Group();
-      const left = addArm(g, new THREE.Vector3(-0.3, -0.08, -0.18), -1);
-      const right = addArm(g, new THREE.Vector3(0.08, -0.14, -0.26), 1);
+      const left = addArm(g, new THREE.Vector3(-0.3, -0.08, -0.18), -1, 'open');
+      const right = addArm(g, new THREE.Vector3(0.08, -0.14, -0.26), 1, 'open');
       left.rotation.x = -0.5;
       right.rotation.x = -0.65;
       return g;
@@ -5420,7 +6288,7 @@ function buildToolModels() {
         g.add(screw);
       });
       addArm(g, new THREE.Vector3(0.02, -0.2, 0.16), 1);
-      addArm(g, new THREE.Vector3(-0.14, -0.1, -0.05), -1);
+      addArm(g, new THREE.Vector3(-0.14, -0.1, -0.05), -1, 'support');
       return g;
     },
     iman: () => {
@@ -5509,7 +6377,7 @@ function buildToolModels() {
       grip.rotation.x = 0.22;
       g.add(grip);
       addArm(g, new THREE.Vector3(0, -0.28, 0.12), 1);
-      addArm(g, new THREE.Vector3(-0.1, -0.12, -0.22), -1);
+      addArm(g, new THREE.Vector3(-0.1, -0.12, -0.22), -1, 'support');
       return g;
     },
     agujero: () => {
@@ -5665,12 +6533,22 @@ function buildToolModels() {
   viewmodel.add(pack);
 }
 
-// Cuerpo visible al mirar abajo: cadera con sudadera, piernas con
-// vaquero y zapatillas que se mueven al andar. Se desvanece si la
+// Cuerpo visible al mirar abajo (v0.10, feedback de Alex): torso de
+// sudadera con bolsillo canguro, cintura vaquera con cinturón, botón,
+// bragueta y bolsillos, piernas con forma (muslo/rodilla/pantorrilla)
+// y zapatillas con suela, lengüeta y cordones. Se desvanece si la
 // mirada no apunta al suelo para no tapar la vista.
 let playerBody = null;
 let playerLegs = [];
 let playerBodyMaterials = [];
+function latheLimb(profile, material, segments) {
+  const points = profile.map(([r, y]) => new THREE.Vector2(r, y));
+  const mesh = new THREE.Mesh(
+    new THREE.LatheGeometry(points, segments || (isHigh() ? 20 : 14)),
+    material);
+  mesh.castShadow = true;
+  return mesh;
+}
 function buildPlayerBody() {
   const group = new THREE.Group();
   const fade = (material) => {
@@ -5680,71 +6558,275 @@ function buildPlayerBody() {
     playerBodyMaterials.push(clone);
     return clone;
   };
-  const jeans = fade(surfaceMaterial('jeans', (g, w, h) => {
-    paintFabric('#3a5a9c', '#d8a868')(g, w, h);
-    const rng = mulberry32(seedFrom('jeans-fade'));
-    blotches(g, w, h, rng, 16, ['#5a7ab8', '#2c4678'], w * 0.06, w * 0.16, 0.35);
-  }, { roughness: 0.94, bump: 0.7 }));
+  const jeans = fade(surfaceMaterial('jeans', paintDenim,
+    { roughness: 0.94, bump: 0.85 }));
+  const jeansDark = fade(surfaceMaterial('jeans-dark', (g, w, h) => {
+    paintDenim(g, w, h);
+    g.fillStyle = 'rgba(16,30,66,0.42)';
+    g.fillRect(0, 0, w, h);
+  }, { roughness: 0.94, bump: 0.85 }));
   const hoodie = fade(MAT.sleeve());
-  const shoeMat = fade(surfaceMaterial('shoe', (g, w, h) => {
-    paintFabric('#ff5fa2', '#ffffff')(g, w, h);
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.moveTo(0, h * 0.78);
-    g.quadraticCurveTo(w * 0.5, h * 0.55, w, h * 0.72);
-    g.lineTo(w, h * 0.86);
-    g.quadraticCurveTo(w * 0.5, h * 0.7, 0, h * 0.92);
-    g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(255,255,255,0.9)';
-    g.lineWidth = Math.max(2, w * 0.014);
-    for (let i = 0; i < 4; i += 1) {
-      g.beginPath();
-      g.moveTo(w * (0.3 + i * 0.13), h * 0.22);
-      g.lineTo(w * (0.38 + i * 0.13), h * 0.4);
-      g.stroke();
-    }
-  }, { roughness: 0.85, bump: 0.5 }));
+  const hoodieDark = fade(surfaceMaterial('hoodie-dark', (g, w, h) => {
+    paintHoodie(g, w, h);
+    g.fillStyle = 'rgba(28,16,80,0.4)';
+    g.fillRect(0, 0, w, h);
+  }, { roughness: 0.95, bump: 0.85 }));
+  const shoeMat = fade(surfaceMaterial('shoe', paintShoeUpper,
+    { roughness: 0.82, bump: 0.6 }));
   const soleMat = fade(surfaceMaterial('shoe-sole', (g, w, h) => {
-    g.fillStyle = '#f4f0e8'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#f6f1e7'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#ffb020';
-    g.fillRect(0, h * 0.55, w, h * 0.2);
+    g.fillRect(0, h * 0.52, w, h * 0.2);
+    g.fillStyle = 'rgba(120,100,80,0.5)';
+    const step = Math.max(6, Math.round(w / 36));
+    for (let x = 0; x < w; x += step) {
+      g.fillRect(x, h * 0.78, step * 0.55, h * 0.2);
+    }
     const rng = mulberry32(seedFrom('sole'));
-    speckle(g, w, h, rng, 260, ['#d8d0c0', '#ffffff'], 0.6, 2, 0.4);
-  }, { roughness: 0.9, bump: 0.5 }));
-  // Bajo de la sudadera y cadera.
-  const hem = cyl(0.3, 0.34, 0.34, 0x6a4fd0, 0, 1.14, 0, 18,
-    { material: hoodie });
-  hem.scale.z = 0.78;
-  group.add(hem);
-  const hips = box(0.46, 0.3, 0.3, 0x3a5a9c, 0, 0.94, 0, { material: jeans });
+    speckle(g, w, h, rng, 320, ['#d8d0c0', '#ffffff'], 0.6, 2, 0.4);
+  }, { roughness: 0.9, bump: 0.6 }));
+  const laceMat = fade(surfaceMaterial('laces',
+    paintFabric('#ffffff', '#ffb9d8'), { roughness: 0.9, bump: 0.6 }));
+  const sockMat = fade(surfaceMaterial('sock',
+    paintFabric('#f2f2f6', '#ff5fa2'), { roughness: 0.95, bump: 0.7 }));
+  const beltMat = fade(surfaceMaterial('belt', (g, w, h) => {
+    g.fillStyle = '#4a3220'; g.fillRect(0, 0, w, h);
+    const rng = mulberry32(seedFrom('belt'));
+    speckle(g, w, h, rng, 900, ['#5f422a', '#38240f'], 0.5, 1.6, 0.45);
+    g.strokeStyle = '#e8c890';
+    g.lineWidth = Math.max(2, h / 16);
+    g.setLineDash([w * 0.03, w * 0.02]);
+    g.beginPath(); g.moveTo(0, h * 0.18); g.lineTo(w, h * 0.18); g.stroke();
+    g.beginPath(); g.moveTo(0, h * 0.82); g.lineTo(w, h * 0.82); g.stroke();
+    g.setLineDash([]);
+  }, { roughness: 0.72, bump: 0.5 }));
+  const metalMat = fade(MAT.metalLight());
+
+  // --- Torso: bajo de sudadera con forma, canalé y bolsillo canguro.
+  const torso = latheLimb([
+    [0.001, 0.34], [0.24, 0.34], [0.285, 0.24], [0.3, 0.08],
+    [0.305, -0.08], [0.295, -0.2], [0.001, -0.2]
+  ], hoodie);
+  torso.position.y = 1.12;
+  torso.scale.z = 0.76;
+  group.add(torso);
+  const hemBand = latheLimb([
+    [0.001, 0.055], [0.298, 0.055], [0.308, 0.0], [0.3, -0.055],
+    [0.001, -0.055]
+  ], hoodieDark);
+  hemBand.position.y = 0.945;
+  hemBand.scale.z = 0.76;
+  group.add(hemBand);
+  // Bolsillo canguro frontal con aberturas laterales.
+  const pocket = rbox(0.34, 0.2, 0.07, 0x6a4fd0, 0, 1.06, 0.2,
+    { material: hoodie, radius: 0.05 });
+  pocket.rotation.x = -0.1;
+  group.add(pocket);
+  [-0.16, 0.16].forEach((x) => {
+    const opening = box(0.035, 0.15, 0.075, 0x46309a, x, 1.07, 0.2,
+      { material: hoodieDark });
+    opening.rotation.z = x > 0 ? -0.5 : 0.5;
+    group.add(opening);
+  });
+  // Cordones de la capucha colgando sobre el pecho/bajo.
+  [-0.055, 0.055].forEach((x) => {
+    const cord = tubeBetween(
+      new THREE.Vector3(x, 1.34, 0.19),
+      new THREE.Vector3(x * 1.5, 1.16, 0.245), 0.011, 0xffd166,
+      { material: laceMat, segments: 7, taper: 0.9 });
+    group.add(cord);
+    group.add(ball(0.018, 0xffd166, x * 1.5, 1.15, 0.25,
+      { material: laceMat }));
+  });
+
+  // --- Cintura vaquera: cinturón, trabillas, botón, bragueta, bolsillos.
+  const waist = latheLimb([
+    [0.001, 0.1], [0.265, 0.1], [0.29, 0.03], [0.295, -0.06],
+    [0.28, -0.13], [0.001, -0.13]
+  ], jeans);
+  waist.position.y = 0.9;
+  waist.scale.z = 0.78;
+  group.add(waist);
+  const belt = latheLimb([
+    [0.001, 0.042], [0.282, 0.042], [0.292, 0.0], [0.284, -0.042],
+    [0.001, -0.042]
+  ], beltMat);
+  belt.position.y = 0.955;
+  belt.scale.z = 0.78;
+  group.add(belt);
+  // Hebilla metálica frontal.
+  const buckle = box(0.11, 0.07, 0.025, 0xd8d8e0, 0, 0.955, 0.232,
+    { material: metalMat, radius: 0.012 });
+  group.add(buckle);
+  const buckleHole = box(0.07, 0.035, 0.028, 0x4a3220, 0, 0.955, 0.234,
+    { material: beltMat, radius: 0.01 });
+  group.add(buckleHole);
+  // Trabillas del cinturón.
+  [-0.19, -0.075, 0.075, 0.19].forEach((x) => {
+    const loop = box(0.04, 0.11, 0.03, 0x35548f, x, 0.95,
+      0.225 - Math.abs(x) * 0.28, { material: jeansDark, radius: 0.01 });
+    loop.rotation.y = -x * 1.6;
+    group.add(loop);
+  });
+  // Panel frontal pintado: bolsillos con costura naranja, bragueta y botón.
+  const frontTex = surfaceMaterial('jeans-front', (g, w, h) => {
+    paintDenim(g, w, h);
+    g.strokeStyle = '#e8912d';
+    g.lineWidth = Math.max(2.5, w / 170);
+    g.setLineDash([w * 0.02, w * 0.013]);
+    // Bolsillos delanteros curvos.
+    [-1, 1].forEach((side) => {
+      g.beginPath();
+      g.moveTo(w * (0.5 + side * 0.47), h * 0.06);
+      g.quadraticCurveTo(w * (0.5 + side * 0.3), h * 0.3,
+        w * (0.5 + side * 0.16), h * 0.34);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(w * (0.5 + side * 0.47), h * 0.14);
+      g.quadraticCurveTo(w * (0.5 + side * 0.31), h * 0.37,
+        w * (0.5 + side * 0.16), h * 0.41);
+      g.stroke();
+    });
+    // Bragueta central.
+    g.beginPath(); g.moveTo(w * 0.5, h * 0.1); g.lineTo(w * 0.5, h * 0.62);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(w * 0.5, h * 0.62);
+    g.quadraticCurveTo(w * 0.56, h * 0.72, w * 0.62, h * 0.78);
+    g.stroke();
+    g.setLineDash([]);
+    // Remaches de bolsillo.
+    g.fillStyle = '#d8b25a';
+    [[0.17, 0.35], [0.83, 0.35], [0.05, 0.08], [0.95, 0.08]].forEach(([fx, fy]) => {
+      g.beginPath(); g.arc(w * fx, h * fy, w * 0.016, 0, Math.PI * 2); g.fill();
+    });
+  }, { roughness: 0.94, bump: 0.8 });
+  const frontPanel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.298, 0.29, 0.3, 24, 1, true,
+      Math.PI * 0.72, Math.PI * 0.56), fade(frontTex));
+  frontPanel.position.y = 0.84;
+  frontPanel.scale.z = 0.78;
+  frontPanel.rotation.y = Math.PI;
+  group.add(frontPanel);
+  // Botón metálico sobre la bragueta.
+  const button = cyl(0.026, 0.026, 0.016, 0xd8b25a, 0, 0.9, 0.238, 14,
+    { material: metalMat });
+  button.rotation.x = Math.PI / 2;
+  group.add(button);
+  // Cadera con volumen (no caja).
+  const hips = ball(0.27, 0x35548f, 0, 0.82, -0.01, { material: jeans });
+  hips.scale.set(1.08, 0.72, 0.8);
   group.add(hips);
-  playerLegs = [-0.14, 0.14].map((x) => {
+
+  // --- Piernas con forma y zapatillas detalladas.
+  playerLegs = [-0.145, 0.145].map((x) => {
     const leg = new THREE.Group();
-    leg.position.set(x, 0.92, 0);
-    const thigh = cyl(0.105, 0.09, 0.46, 0x3a5a9c, 0, -0.23, 0, 14,
-      { material: jeans });
+    leg.position.set(x, 0.925, 0);
+    // Muslo: grueso arriba, estrecha hacia la rodilla, con pliegue
+    // de cadera pintado por la textura y forma ovalada.
+    const thigh = latheLimb([
+      [0.001, 0.06], [0.125, 0.05], [0.138, -0.08], [0.128, -0.22],
+      [0.108, -0.36], [0.094, -0.44], [0.001, -0.45]
+    ], jeans);
+    thigh.scale.z = 0.88;
     leg.add(thigh);
-    const knee = ball(0.095, 0x3a5a9c, 0, -0.46, 0.03, { material: jeans });
-    knee.scale.set(1, 0.9, 0.9);
+    // Rodilla con volumen y pliegues.
+    const knee = ball(0.096, 0x35548f, 0, -0.45, 0.028, { material: jeans });
+    knee.scale.set(0.98, 0.9, 0.92);
     leg.add(knee);
+    [-0.035, 0.005].forEach((dy) => {
+      const crease = new THREE.Mesh(
+        new THREE.TorusGeometry(0.088, 0.011, 7, isHigh() ? 20 : 14),
+        jeansDark);
+      crease.position.set(0, -0.45 + dy, 0.012);
+      crease.rotation.x = Math.PI / 2.15;
+      crease.scale.set(1, 0.9, 1);
+      leg.add(crease);
+    });
     const shin = new THREE.Group();
-    shin.position.y = -0.46;
-    shin.add(cyl(0.082, 0.068, 0.42, 0x3a5a9c, 0, -0.2, 0, 14,
-      { material: jeans }));
-    // Zapatilla con suela y puntera hacia delante (+z).
+    shin.position.y = -0.45;
+    // Pantorrilla con gemelo y tobillo estrecho.
+    const calf = latheLimb([
+      [0.001, 0.03], [0.092, 0.02], [0.1, -0.1], [0.088, -0.2],
+      [0.07, -0.31], [0.062, -0.38], [0.001, -0.39]
+    ], jeans);
+    calf.scale.z = 0.9;
+    calf.position.z = -0.008;
+    shin.add(calf);
+    // Dobladillo del vaquero (vuelta clara) y calcetín.
+    const cuffLeg = latheLimb([
+      [0.001, 0.035], [0.07, 0.035], [0.074, 0.0], [0.068, -0.035],
+      [0.001, -0.035]
+    ], jeansDark);
+    cuffLeg.position.y = -0.375;
+    shin.add(cuffLeg);
+    const sock = cyl(0.052, 0.048, 0.07, 0xf2f2f6, 0, -0.425, 0, 12,
+      { material: sockMat });
+    shin.add(sock);
+    // Zapatilla: suela con banda, upper con puntera, talón, lengüeta
+    // y cordones cruzados con ojales.
     const shoe = new THREE.Group();
-    shoe.position.set(0, -0.42, 0.05);
-    const upper = box(0.15, 0.11, 0.34, 0xff5fa2, 0, 0.055, 0.02,
-      { material: shoeMat });
+    shoe.position.set(0, -0.475, 0.045);
+    const sole = rbox(0.165, 0.052, 0.42, 0xf6f1e7, 0, 0.026, 0.03,
+      { material: soleMat, radius: 0.024 });
+    shoe.add(sole);
+    const upper = rbox(0.15, 0.105, 0.36, 0xf2579b, 0, 0.1, 0.015,
+      { material: shoeMat, radius: 0.05 });
+    upper.rotation.x = 0.06;
     shoe.add(upper);
-    const toe = ball(0.078, 0xff5fa2, 0, 0.045, 0.19, { material: shoeMat });
-    toe.scale.set(0.95, 0.72, 1);
+    const toe = ball(0.082, 0xf2579b, 0, 0.075, 0.19, { material: shoeMat });
+    toe.scale.set(0.92, 0.68, 1.15);
     shoe.add(toe);
-    shoe.add(box(0.17, 0.05, 0.4, 0xf4f0e8, 0, -0.015, 0.03,
-      { material: soleMat }));
+    const toeCap = ball(0.08, 0xffffff, 0, 0.062, 0.205, { material: laceMat });
+    toeCap.scale.set(0.94, 0.55, 0.9);
+    shoe.add(toeCap);
+    const heel = rbox(0.145, 0.13, 0.1, 0xd63d84, 0, 0.11, -0.145,
+      { material: shoeMat, radius: 0.04 });
+    shoe.add(heel);
+    // Cuello acolchado y lengüeta.
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.062, 0.026, 9, isHigh() ? 20 : 14), shoeMat);
+    collar.position.set(0, 0.165, -0.055);
+    collar.rotation.x = Math.PI / 2.25;
+    collar.scale.set(1, 1.25, 1);
+    shoe.add(collar);
+    const tongue = rbox(0.095, 0.035, 0.19, 0xff7eb2, 0, 0.15, 0.045,
+      { material: shoeMat, radius: 0.016 });
+    tongue.rotation.x = -0.42;
+    shoe.add(tongue);
+    const tongueLabel = box(0.055, 0.012, 0.06, 0xffd166, 0, 0.185, -0.005,
+      { material: laceMat, radius: 0.005 });
+    tongueLabel.rotation.x = -0.42;
+    shoe.add(tongueLabel);
+    // Cordones cruzados (4 cruces) con ojales metálicos.
+    for (let i = 0; i < 4; i += 1) {
+      const z0 = -0.01 + i * 0.045;
+      const y0 = 0.168 - i * 0.013;
+      [-1, 1].forEach((side) => {
+        const lace = tubeBetween(
+          new THREE.Vector3(side * 0.052, y0, z0),
+          new THREE.Vector3(-side * 0.052, y0 - 0.013, z0 + 0.045),
+          0.0095, 0xffffff, { material: laceMat, segments: 6, taper: 1 });
+        shoe.add(lace);
+        const eyelet = ball(0.011, 0xd8d8e0, side * 0.06, y0 - 0.004, z0,
+          { material: metalMat });
+        eyelet.scale.y = 0.55;
+        shoe.add(eyelet);
+      });
+    }
+    // Lazo del cordón.
+    [-1, 1].forEach((side) => {
+      const bow = new THREE.Mesh(
+        new THREE.TorusGeometry(0.032, 0.0085, 7, 16), laceMat);
+      bow.position.set(side * 0.045, 0.19, -0.03);
+      bow.rotation.set(0.5, side * 0.7, side * 0.5);
+      bow.scale.set(1.25, 0.75, 1);
+      shoe.add(bow);
+    });
     shin.add(shoe);
     leg.add(shin);
     leg.userData.shin = shin;
+    leg.userData.shoe = shoe;
     group.add(leg);
     return leg;
   });
@@ -5985,19 +7067,59 @@ function render3d(now, dt) {
   const accretion = toolModels.agujero &&
     toolModels.agujero.getObjectByName('accretion');
   if (accretion) accretion.rotation.z = t * 3.2;
+  // Manos vivas: los dedos se cierran al recoger (a mano o con
+  // herramienta) y hay micro-movimiento de respiración/pulso.
+  const gripTighten = pulse * 0.32 + reachAnim * 0.85;
+  handRigs.forEach((hand) => {
+    if (!hand.parent || !hand.parent.visible) return;
+    hand.userData.joints.forEach((joint) => {
+      joint.rotation.x = joint.userData.baseCurl -
+        gripTighten * joint.userData.curlWeight *
+        (hand.userData.pose === 'open' ? 1 : 0.45);
+    });
+    const base = hand.userData.baseRotation;
+    if (base) {
+      hand.rotation.z = base.z +
+        Math.sin(t * 1.7 + hand.userData.phase) * 0.018 +
+        (player.moving ? Math.sin(walkCycle + hand.userData.phase) * 0.02 : 0);
+      hand.rotation.x = base.x +
+        Math.sin(t * 2.3 + hand.userData.phase) * 0.012 - reachAnim * 0.18;
+    }
+  });
   // Cuerpo visible al mirar abajo, con zancada al andar.
   if (playerBody) {
     const bodyOpacity = clamp((-pitch - 0.3) / 0.3, 0, 1);
     playerBody.visible = bodyOpacity > 0.02;
     if (playerBody.visible) {
       playerBodyMaterials.forEach((m) => { m.opacity = bodyOpacity; });
-      playerBody.position.set(player.x * S, player.h + bobY * 0.55, player.y * S);
+      // Ligeramente adelantado respecto a los ojos: se ve el frente
+      // del pantalón sin que el torso tape la cámara.
+      playerBody.position.set(
+        player.x * S + fwd.x * 0.055, player.h + bobY * 0.5,
+        player.y * S + fwd.y * 0.055);
       playerBody.rotation.y = Math.atan2(fwd.x, fwd.y);
+      playerBody.rotation.z = player.moving
+        ? Math.sin(walkCycle) * 0.035 : Math.sin(t * 1.4) * 0.006;
       playerLegs.forEach((leg, i) => {
         const phase = walkCycle + i * Math.PI;
-        leg.rotation.x = player.moving ? Math.sin(phase) * 0.62 : (i ? 0.06 : -0.06);
-        leg.userData.shin.rotation.x = player.moving
-          ? Math.max(0, -Math.sin(phase - 0.7)) * 0.85 : 0.04;
+        if (!player.grounded) {
+          // En el salto: piernas recogidas y pies en punta.
+          leg.rotation.x = i ? 0.34 : 0.52;
+          leg.userData.shin.rotation.x = i ? 0.72 : 0.95;
+          leg.userData.shoe.rotation.x = 0.55;
+        } else if (player.moving) {
+          leg.rotation.x = Math.sin(phase) * 0.6;
+          leg.userData.shin.rotation.x =
+            Math.max(0, -Math.sin(phase - 0.7)) * 0.9 + 0.05;
+          // El pie se apoya plano y despega de puntera.
+          leg.userData.shoe.rotation.x =
+            -leg.rotation.x * 0.55 - leg.userData.shin.rotation.x * 0.35 +
+            Math.max(0, Math.cos(phase)) * 0.28;
+        } else {
+          leg.rotation.x = i ? 0.055 : -0.055;
+          leg.userData.shin.rotation.x = 0.045;
+          leg.userData.shoe.rotation.x = 0;
+        }
       });
     }
   }
@@ -6028,8 +7150,8 @@ function render3d(now, dt) {
     manualRing.visible = Boolean(manualTarget);
     if (manualTarget) {
       manualRing.position.set(manualTarget.x * S,
-        manualTarget.groundH + 0.85 +
-          Math.sin(t * 2.4 + manualTarget.index * 1.7) * 0.14,
+        manualTarget.groundH + DATA.COLLECTIBLE.hover +
+          Math.sin(t * 2.4 + manualTarget.index * 1.7) * 0.07,
         manualTarget.y * S);
       manualRing.rotation.y = t * 2.2;
       const ringScale = (manualTarget.type === 'golden' ? 1.45 : 1) *
@@ -6076,11 +7198,15 @@ function render3d(now, dt) {
     const beacon = hubGroup.getObjectByName('beacon');
     if (beacon) beacon.material.emissiveIntensity = 1.2 + Math.sin(t * 5) * 1.1;
   }
-  // Memes instanciados: balanceo, giro y ocultación al recoger.
+  // Fichas-meme instanciadas: verticales, balanceo suave, giro
+  // fijo por ficha con vaivén y ocultación al recoger. Las lejanas
+  // no se actualizan cada frame (con 4.780 fichas se nota).
   for (const meme of memes) {
     if (!meme.mesh) continue;
     const gone = meme.taken || meme.flying;
     if (gone && meme.hidden3d) continue;
+    if (!gone && meme.matrixSet && meme !== manualTarget &&
+        dist2(player.x, player.y, meme.x, meme.y) > 1500 * 1500) continue;
     if (gone) {
       dummy.position.set(0, -50, 0);
       dummy.scale.setScalar(0.001);
@@ -6088,18 +7214,25 @@ function render3d(now, dt) {
       meme.hidden3d = true;
     } else {
       meme.hidden3d = false;
-      const big = meme.type === 'golden' ? 1.45 : meme.type === 'explosive' ? 1.2 : 1;
+      const big = meme.type === 'golden' ? DATA.COLLECTIBLE.goldenScale
+        : meme.type === 'explosive' ? DATA.COLLECTIBLE.explosiveScale : 1;
       dummy.position.set(
         meme.x * S,
-        meme.groundH + 0.85 + Math.sin(t * 2.4 + meme.index * 1.7) * 0.14,
+        meme.groundH + DATA.COLLECTIBLE.hover * big +
+          Math.sin(t * 2.4 + meme.index * 1.7) * 0.07,
         meme.y * S);
-      dummy.rotation.set(0, t * 0.9 + meme.index, 0);
+      dummy.rotation.set(
+        Math.sin(t * 1.7 + meme.index * 2.3) * 0.1,
+        meme.index * 2.399 + Math.sin(t * 1.3 + meme.index) * 0.35,
+        Math.sin(t * 2.1 + meme.index * 1.3) * 0.06);
       dummy.scale.setScalar(big * (meme.type === 'golden'
         ? 1 + Math.sin(t * 5 + meme.index) * 0.08 : 1) *
-        (meme === manualTarget ? 1.18 + Math.sin(t * 6) * 0.05 : 1));
+        (meme === manualTarget ? 1.3 + Math.sin(t * 6) * 0.07 : 1));
     }
     dummy.updateMatrix();
     meme.mesh.setMatrixAt(meme.instanceId, dummy.matrix);
+    if (meme.rimMesh) meme.rimMesh.setMatrixAt(meme.instanceId, dummy.matrix);
+    meme.matrixSet = true;
   }
   memeMeshes.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; });
   // Memes volando hacia el jugador (a la altura de la mochila).
@@ -6229,7 +7362,7 @@ function drawMinimap() {
   if (!minimapCache) {
     minimapCache = {
       island: Terrain.contourPoints(
-        (x, y) => Terrain.islandSDF(x, y), 0, 0, 72, 2800),
+        (x, y) => Terrain.islandSDF(x, y), 0, 0, 96, 3400),
       zones: DATA.ZONES.map((zone) => {
         const center = Terrain.zoneCenter(zone);
         return Terrain.contourPoints(
@@ -6240,8 +7373,8 @@ function drawMinimap() {
   }
   const g = c.getContext('2d');
   const w = c.width; const h = c.height;
-  const minX = -1840; const maxX = 1840;
-  const minY = -1460; const maxY = 1460;
+  const minX = -2680; const maxX = 2820;
+  const minY = -2020; const maxY = 2020;
   const sx = (x) => (x - minX) / (maxX - minX) * w;
   const sy = (y) => (y - minY) / (maxY - minY) * h;
   g.clearRect(0, 0, w, h);
@@ -6306,6 +7439,20 @@ function drawMinimap() {
       g.fillText('🧰', sx(terrace.x), sy(terrace.y));
     }
   });
+  // Rincones ocultos: solo los ya descubiertos explorando. Los
+  // demás no dejan ni un «?» en el minimapa.
+  (DATA.SECRETS || []).forEach((secret) => {
+    if (!Logic.secretVisibleOnMinimap(state, secret.id)) return;
+    const claimed = state.secretsClaimed && state.secretsClaimed[secret.id];
+    g.beginPath();
+    g.arc(sx(secret.x), sy(secret.y), 6, 0, Math.PI * 2);
+    g.fillStyle = claimed ? 'rgba(150,140,170,.75)' : 'rgba(255,209,102,.95)';
+    g.fill();
+    g.strokeStyle = '#8a5a00'; g.lineWidth = 1.2; g.stroke();
+    g.font = '9px system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(secret.icon, sx(secret.x), sy(secret.y));
+  });
   // Hub, bots y jugador con cono de visión.
   g.fillStyle = '#ffb020';
   g.strokeStyle = '#2b1a00'; g.lineWidth = 1.4;
@@ -6338,8 +7485,379 @@ function updateHubArrow() {
     'translateX(-50%) rotate(' + relative + 'rad)';
 }
 
+// ---------- Radio Meme lokura (v0.10.0) ----------
+// Canciones originales absurdas (js/songs.js, letras de agentes)
+// cantadas con voz en assets/audio; el motor WebAudio procedural
+// queda como respaldo si una canción no llevara audio.
+// No suena hasta la primera interacción del jugador (autoplay) y
+// se puede pausar, silenciar, saltar y apagar en Ajustes.
+const radioPrefs = { enabled: true, volume: 0.55, muted: false, songId: null };
+try {
+  const saved = JSON.parse(window.localStorage.getItem('meme-lokura-radio') || '{}');
+  if (typeof saved.enabled === 'boolean') radioPrefs.enabled = saved.enabled;
+  if (Number.isFinite(saved.volume)) {
+    radioPrefs.volume = Math.min(1, Math.max(0, saved.volume));
+  }
+  radioPrefs.muted = Boolean(saved.muted);
+  if (typeof saved.songId === 'string') radioPrefs.songId = saved.songId;
+} catch (err) { /* preferencias por defecto */ }
+function saveRadioPrefs() {
+  try { window.localStorage.setItem('meme-lokura-radio', JSON.stringify(radioPrefs)); }
+  catch (err) { /* sin almacenamiento */ }
+}
+const radio = {
+  ctx: null, master: null, noise: null, playing: false, started: false,
+  song: null, events: [], eventIdx: 0, startAt: 0, beatDur: 0.5, audioEl: null,
+  totalBeats: 0, timer: null, knownUnlocked: null
+};
+const midiFreq = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+const SCALE_STEPS = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10]
+};
+function chordForBar(song, bar) {
+  const prog = song.progression && song.progression.length
+    ? song.progression : [1, 5, 6, 4];
+  const degree = prog[bar % prog.length];
+  const steps = SCALE_STEPS[song.mode] || SCALE_STEPS.major;
+  const root = song.rootMidi - 12 + steps[(degree - 1) % 7] +
+    (degree > 7 ? 12 : 0);
+  const minorChord = song.mode === 'minor'
+    ? [1, 4, 5].includes(degree) : [2, 3, 6].includes(degree);
+  return { root, third: root + (minorChord ? 3 : 4), fifth: root + 7 };
+}
+function buildSongEvents(song) {
+  const events = [];
+  const totalBeats = Logic.songBeats(song);
+  const bars = Math.ceil(totalBeats / 4);
+  const style = song.style || {};
+  (song.melody || []).forEach((note) => {
+    events.push({ beat: note.beat, type: 'melody', midi: note.midi, dur: note.dur || 0.5 });
+  });
+  for (let bar = 0; bar < bars; bar += 1) {
+    const chord = chordForBar(song, bar);
+    const barBeat = bar * 4;
+    events.push({ beat: barBeat, type: 'pad', midis: [chord.root + 12, chord.third + 12, chord.fifth + 12], dur: 4 });
+    // Bajo según estilo.
+    if (style.bassStyle === 'caminante') {
+      [chord.root, chord.third, chord.fifth, chord.third + 12].forEach((midi, i) => {
+        events.push({ beat: barBeat + i, type: 'bass', midi, dur: 0.9 });
+      });
+    } else if (style.bassStyle === 'sincopado') {
+      [[0, chord.root], [0.75, chord.root], [1.5, chord.fifth],
+       [2, chord.root], [2.75, chord.root + 12], [3.5, chord.fifth]
+      ].forEach(([off, midi]) => {
+        events.push({ beat: barBeat + off, type: 'bass', midi, dur: 0.42 });
+      });
+    } else { // octavas
+      for (let i = 0; i < 8; i += 1) {
+        events.push({ beat: barBeat + i * 0.5, type: 'bass',
+          midi: chord.root + (i % 2 ? 12 : 0), dur: 0.42 });
+      }
+    }
+    // Batería procedural por estilo (pasos de semicorchea).
+    const drums = {
+      pop: { kick: [0, 8], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14] },
+      chiptune: { kick: [0, 6, 8], snare: [4, 12], hat: [2, 6, 10, 14] },
+      cumbia: { kick: [0, 6, 8, 14], snare: [4, 12], hat: [0, 3, 6, 8, 11, 14] },
+      rock: { kick: [0, 8, 10], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14] },
+      'regueton-suave': { kick: [0, 6, 8, 14], snare: [3, 6, 11, 14], hat: [0, 2, 4, 6, 8, 10, 12, 14] },
+      vals: { kick: [0], snare: [4, 8], hat: [0, 4, 8] }
+    }[style.drums] || { kick: [0, 8], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14] };
+    Object.entries(drums).forEach(([kind, steps]) => {
+      steps.forEach((step) => {
+        events.push({ beat: barBeat + step * 0.25, type: kind });
+      });
+    });
+  }
+  events.sort((a, b) => a.beat - b.beat);
+  return { events, totalBeats };
+}
+function radioEnsureContext() {
+  if (radio.ctx) return true;
+  const AudioCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtor) return false;
+  radio.ctx = new AudioCtor();
+  radio.master = radio.ctx.createGain();
+  radioApplyVolume();
+  const comp = radio.ctx.createDynamicsCompressor();
+  radio.master.connect(comp);
+  comp.connect(radio.ctx.destination);
+  const len = radio.ctx.sampleRate * 0.5;
+  radio.noise = radio.ctx.createBuffer(1, len, radio.ctx.sampleRate);
+  const data = radio.noise.getChannelData(0);
+  for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+  return true;
+}
+function radioTone(time, midi, durSec, wave, peak, opts) {
+  const ctx = radio.ctx;
+  const osc = ctx.createOscillator();
+  osc.type = wave || 'triangle';
+  osc.frequency.value = midiFreq(midi);
+  const gain = ctx.createGain();
+  const attack = (opts && opts.attack) || 0.012;
+  gain.gain.setValueAtTime(0, time);
+  gain.gain.linearRampToValueAtTime(peak, time + attack);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.001, peak * 0.25),
+    time + Math.max(attack + 0.03, durSec * 0.75));
+  gain.gain.exponentialRampToValueAtTime(0.0008, time + durSec);
+  let node = osc;
+  if (opts && opts.lowpass) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = opts.lowpass;
+    osc.connect(filter);
+    node = filter;
+  }
+  node.connect(gain);
+  gain.connect(radio.master);
+  if (opts && opts.vibrato) {
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 5.6;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 7; // cents: «voz» de blip con vibrato
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.detune);
+    lfo.start(time);
+    lfo.stop(time + durSec + 0.05);
+  }
+  osc.start(time);
+  osc.stop(time + durSec + 0.05);
+}
+function radioNoiseHit(time, durSec, peak, filterType, freq) {
+  const ctx = radio.ctx;
+  const src = ctx.createBufferSource();
+  src.buffer = radio.noise;
+  const filter = ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.value = freq;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(peak, time);
+  gain.gain.exponentialRampToValueAtTime(0.0008, time + durSec);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(radio.master);
+  src.start(time);
+  src.stop(time + durSec + 0.02);
+}
+function radioScheduleEvent(event, time) {
+  const song = radio.song;
+  const style = song.style || {};
+  if (event.type === 'melody') {
+    const dur = Math.max(0.12, event.dur * radio.beatDur * 0.94);
+    radioTone(time, event.midi, dur, style.wave || 'square', 0.16,
+      { lowpass: 2600, vibrato: true });
+    radioTone(time, event.midi + 12, dur, 'sine', 0.035, {});
+  } else if (event.type === 'bass') {
+    radioTone(time, event.midi, event.dur * radio.beatDur, 'triangle', 0.2,
+      { lowpass: 700 });
+  } else if (event.type === 'pad') {
+    event.midis.forEach((midi) => {
+      radioTone(time, midi, event.dur * radio.beatDur * 0.98, 'triangle', 0.028,
+        { attack: 0.25, lowpass: 1800 });
+    });
+  } else if (event.type === 'kick') {
+    const ctx = radio.ctx;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.setValueAtTime(150, time);
+    osc.frequency.exponentialRampToValueAtTime(45, time + 0.12);
+    gain.gain.setValueAtTime(0.32, time);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + 0.16);
+    osc.connect(gain);
+    gain.connect(radio.master);
+    osc.start(time);
+    osc.stop(time + 0.2);
+  } else if (event.type === 'snare') {
+    radioNoiseHit(time, 0.14, 0.13, 'bandpass', 1800);
+  } else if (event.type === 'hat') {
+    radioNoiseHit(time, 0.05, 0.045, 'highpass', 7000);
+  }
+}
+function radioCurrentBeat() {
+  if (!radio.song) return 0;
+  if (radio.audioEl) return radio.audioEl.currentTime / radio.beatDur;
+  if (!radio.ctx) return 0;
+  return (radio.ctx.currentTime - radio.startAt) / radio.beatDur;
+}
+function radioApplyVolume() {
+  if (radio.master) {
+    radio.master.gain.value = radioPrefs.muted ? 0 : radioPrefs.volume * 0.5;
+  }
+  if (radio.audioEl) {
+    radio.audioEl.muted = radioPrefs.muted;
+    radio.audioEl.volume = Math.min(1, radioPrefs.volume * 1.4);
+  }
+}
+function radioUpdateBar() {
+  if (!els.radioBar) return;
+  els.radioBar.hidden = !SONGS.length;
+  if (radio.song) {
+    els.radioTitle.textContent = '📻 ' + radio.song.title +
+      (radio.song.artist ? ' · ' + radio.song.artist : '');
+  }
+  els.radioPlay.textContent = radio.playing ? '⏸️' : '▶️';
+  els.radioMute.textContent = radioPrefs.muted ? '🔇' : '🔊';
+}
+function radioUpdateLyric() {
+  if (!radio.song || !els.radioLyric) return;
+  const beat = radioCurrentBeat();
+  let current = '';
+  (radio.song.lyrics || []).forEach((line) => {
+    if (line.beat <= beat) current = line.text;
+  });
+  if (els.radioLyric.textContent !== current) {
+    els.radioLyric.textContent = current ? '🎤 ' + current : '';
+  }
+}
+function radioScheduler() {
+  if (!radio.playing) return;
+  if (radio.audioEl) { // canción cantada: solo karaoke y rotación
+    radioUpdateLyric();
+    if (radio.audioEl.ended) radioNext(true);
+    return;
+  }
+  if (!radio.ctx) return;
+  const horizon = radio.ctx.currentTime + 0.32;
+  while (radio.eventIdx < radio.events.length) {
+    const event = radio.events[radio.eventIdx];
+    const time = radio.startAt + event.beat * radio.beatDur;
+    if (time > horizon) break;
+    if (time >= radio.ctx.currentTime - 0.05) radioScheduleEvent(event, time);
+    radio.eventIdx += 1;
+  }
+  radioUpdateLyric();
+  if (radioCurrentBeat() >= radio.totalBeats + 0.5) {
+    radioNext(true); // rotación de radio entre desbloqueadas
+  }
+}
+function radioPlaySong(song) {
+  if (!song || !radioEnsureContext()) return false;
+  if (radio.ctx.state === 'suspended') radio.ctx.resume();
+  if (radio.audioEl) { radio.audioEl.pause(); radio.audioEl = null; }
+  const built = song.audio
+    ? { events: [], totalBeats: Logic.songBeats(song) }
+    : buildSongEvents(song);
+  radio.song = song;
+  radio.events = built.events;
+  radio.totalBeats = built.totalBeats;
+  radio.eventIdx = 0;
+  radio.beatDur = 60 / (song.bpm || 120);
+  radio.startAt = radio.ctx.currentTime + 0.08;
+  radio.playing = true;
+  radio.started = true;
+  if (song.audio) { // versión cantada con voz (assets/audio)
+    radio.audioEl = new Audio(song.audio);
+    radio.audioEl.preload = 'auto';
+    radioApplyVolume();
+    radio.audioEl.play().catch(() => { /* se reintenta al interactuar */ });
+  }
+  radioPrefs.songId = song.id;
+  saveRadioPrefs();
+  if (radio.timer) clearInterval(radio.timer);
+  radio.timer = setInterval(radioScheduler, 90);
+  radioScheduler();
+  radioUpdateBar();
+  if (els.radioLyric) els.radioLyric.textContent = '';
+  return true;
+}
+function radioUnlockedList() { return Logic.unlockedSongs(state, SONGS); }
+function radioNext(auto) {
+  const list = radioUnlockedList();
+  if (!list.length) return;
+  const idx = radio.song ? list.findIndex((s) => s.id === radio.song.id) : -1;
+  const next = list[(idx + 1) % list.length];
+  radioPlaySong(next);
+  if (!auto) showTicker('📻 Ahora suena: «' + next.title + '»');
+}
+function radioStart() {
+  if (!radioPrefs.enabled || radio.playing) return;
+  const list = radioUnlockedList();
+  if (!list.length) return;
+  const preferred = list.find((s) => s.id === radioPrefs.songId) || list[0];
+  if (radioPlaySong(preferred)) {
+    showTicker('📻 Radio Meme lokura: «' + preferred.title + '»');
+  }
+}
+function radioPauseToggle() {
+  if (!radio.ctx || !radio.started) { radioStart(); return; }
+  if (radio.playing) {
+    radio.playing = false;
+    if (radio.audioEl) radio.audioEl.pause();
+    else radio.ctx.suspend();
+  } else {
+    radio.playing = true;
+    if (radio.audioEl) radio.audioEl.play().catch(() => {});
+    else radio.ctx.resume();
+  }
+  radioUpdateBar();
+}
+function radioSetMuted(muted) {
+  radioPrefs.muted = muted;
+  saveRadioPrefs();
+  radioApplyVolume();
+  radioUpdateBar();
+}
+function radioSetEnabled(enabled) {
+  radioPrefs.enabled = enabled;
+  saveRadioPrefs();
+  if (!enabled && radio.ctx) {
+    radio.playing = false;
+    if (radio.audioEl) radio.audioEl.pause();
+    else radio.ctx.suspend();
+    radioUpdateBar();
+  } else if (enabled) {
+    radioStart();
+  }
+}
+function checkSongUnlocks() {
+  const unlocked = radioUnlockedList().map((s) => s.id);
+  if (radio.knownUnlocked === null) {
+    radio.knownUnlocked = unlocked;
+    return;
+  }
+  unlocked.forEach((id) => {
+    if (!radio.knownUnlocked.includes(id)) {
+      const song = SONGS.find((s) => s.id === id);
+      if (song) {
+        toast('📻 ¡Nueva canción en la radio: «' + song.title + '»!');
+        showTicker('🎵 Desbloqueada: «' + song.title + '» — dale al ⏭️');
+      }
+    }
+  });
+  radio.knownUnlocked = unlocked;
+}
+if (els.radioPlay) {
+  els.radioPlay.addEventListener('click', () => {
+    if (!radioPrefs.enabled) radioSetEnabled(true);
+    else radioPauseToggle();
+  });
+  els.radioNext.addEventListener('click', () => {
+    if (!radio.started) radioStart();
+    else radioNext(false);
+  });
+  els.radioMute.addEventListener('click', () => radioSetMuted(!radioPrefs.muted));
+  radioUpdateBar();
+}
+// Autoplay: la radio arranca tras la primera interacción real.
+['pointerdown', 'keydown', 'touchstart'].forEach((type) => {
+  window.addEventListener(type, () => radioStart(), { once: true, passive: true });
+});
+
 // ---------- HUD y objetivo ----------
 function currentZoneInfo() {
+  const secret = (DATA.SECRETS || []).find((entry) =>
+    Logic.secretVisibleOnMinimap(state, entry.id) &&
+    Math.hypot(player.x - entry.x, player.y - entry.y) < entry.r);
+  if (secret) {
+    return {
+      title: secret.icon + ' ' + secret.name,
+      detail: state.secretsClaimed[secret.id]
+        ? 'cofre cobrado · vuelve la próxima temporada'
+        : '🧰 cofre sin cobrar',
+      progress: null
+    };
+  }
   const zone = zoneAt(player.x, player.y);
   if (zone) {
     const zs = state.zones[zone.id];
@@ -6376,6 +7894,12 @@ function objectiveText() {
     return state.jumpUnlocked
       ? '⬆️ ¡Salta a la terraza y abre el cofre 🧰!'
       : '⬆️ Terraza con cofre 🧰: necesitas las 👟 Zapatillas con muelles (tienda)';
+  }
+  const nearSecret = (DATA.SECRETS || []).find((secret) =>
+    !Logic.secretVisibleOnMinimap(state, secret.id) &&
+    Math.hypot(player.x - secret.x, player.y - secret.y) < 620);
+  if (nearSecret) {
+    return '🧭 Hay algo curioso cerca… explora fuera del sendero';
   }
   if (!state.jumpUnlocked && state.risas >= DATA.JUMP_ABILITY.cost &&
       nearHub(player.x, player.y, DATA.HUB.publishRadius + 90)) {
@@ -6475,7 +7999,12 @@ function renderShop() {
     'Tienes 😂 ' + fmt(state.risas) + ' risas.' +
     (atHub ? '' : ' ⚠️ La tienda está en 📰 La Redacción: vuelve al centro para comprar.')));
 
+  const shopQuip = (kind) => {
+    const pool = (HUMOR.SHOP_QUIPS && HUMOR.SHOP_QUIPS[kind]) || [];
+    return pool.length ? pool[Math.floor(Math.random() * pool.length)] : '';
+  };
   body.appendChild(el('h3', null, '🧰 Herramienta de recogida'));
+  if (shopQuip('tools')) body.appendChild(el('p', 'hint', '💬 ' + shopQuip('tools')));
   const toolList = el('ul', 'shop-list');
   const tool = Logic.currentTool(state);
   const next = Logic.nextTool(state);
@@ -6494,6 +8023,7 @@ function renderShop() {
           toast(wasManual
             ? '🥅 ¡Red cazamemes! Recogida automática: se acabó el clic a clic.'
             : '🧰 Nueva herramienta: ' + result.tool.icon + ' ' + result.tool.name);
+          funnyTicker('buy', null, 0.8);
           burst(player.x, player.y, '#ffb020', 24);
           save(); renderShop(); updateHud();
         }
@@ -6536,6 +8066,7 @@ function renderShop() {
   body.appendChild(jumpList);
 
   body.appendChild(el('h3', null, '⬆️ Mejoras'));
+  if (shopQuip('upgrades')) body.appendChild(el('p', 'hint', '💬 ' + shopQuip('upgrades')));
   const upgradeList = el('ul', 'shop-list');
   DATA.UPGRADES.forEach((def) => {
     const level = state.upgrades[def.id] || 0;
@@ -6550,6 +8081,7 @@ function renderShop() {
         const result = Logic.buyUpgrade(state, def.id);
         if (result.ok) {
           toast('⬆️ ' + def.name + ' → nivel ' + result.level);
+          funnyTicker('buy', null, 0.6);
           save(); renderShop(); updateHud();
         }
       }));
@@ -6558,6 +8090,7 @@ function renderShop() {
 
   body.appendChild(el('h3', null, '🤖 Bots ayudantes (' + Logic.botsTotal(state) +
     '/' + DATA.MAX_BOTS + ')'));
+  if (shopQuip('bots')) body.appendChild(el('p', 'hint', '💬 ' + shopQuip('bots')));
   const botList = el('ul', 'shop-list');
   DATA.BOTS.forEach((def) => {
     const owned = state.bots[def.id] || 0;
@@ -6571,6 +8104,7 @@ function renderShop() {
         const result = Logic.buyBot(state, def.id);
         if (result.ok) {
           toast(def.icon + ' ¡Bot en marcha! Ya tienes ' + result.count + '.');
+          funnyTicker('buy', null, 0.8);
           syncBotFleet();
           checkUnlocks();
           save(); renderShop(); updateHud();
@@ -6605,7 +8139,7 @@ function renderZones() {
           fmt(zone.count) + ' memes (' + Math.floor(progress * 100) +
           ' % limpio) · ' + fmt(Logic.memeValue(state, zone.id, 'normal')) +
           ' risas/meme'
-        : zone.count + ' memes · ' + zone.value + ' risas/meme base'));
+        : fmt(zone.count) + ' memes · ' + fmt(zone.value) + ' risas/meme base'));
     card.appendChild(el('div', 'shop-desc',
       'Bonus al limpiar: ' + zone.bonus.text +
       (zs.cleared ? ' ✅ activo' : '')));
@@ -6625,6 +8159,27 @@ function renderZones() {
       });
       card.appendChild(btn);
     }
+    body.appendChild(card);
+  });
+
+  body.appendChild(el('h3', null,
+    '🧭 Rincones ocultos (' + Logic.secretsFoundCount(state) + '/' +
+    (DATA.SECRETS || []).length + ' descubiertos)'));
+  body.appendChild(el('p', 'hint',
+    'La isla es más grande de lo que dice el minimapa: hay rincones ' +
+    'que solo aparecen cuando los descubres explorando fuera de los ' +
+    'senderos. Cada uno guarda un cofre por temporada.'));
+  (DATA.SECRETS || []).forEach((secret) => {
+    const found = Logic.secretVisibleOnMinimap(state, secret.id);
+    const card = el('div', 'zone-card' + (found ? '' : ' locked'));
+    card.appendChild(el('div', 'shop-name', found
+      ? secret.icon + ' ' + secret.name
+      : '❓ Rincón sin descubrir'));
+    card.appendChild(el('div', 'shop-desc', found
+      ? secret.description + (state.secretsClaimed[secret.id]
+        ? ' Cofre cobrado esta temporada ✅'
+        : ' 🧰 Cofre sin cobrar.')
+      : secret.hint));
     body.appendChild(card);
   });
 
@@ -6738,6 +8293,8 @@ function renderCollection() {
   });
   body.appendChild(phraseList);
 
+  renderRadioSettings(body);
+
   body.appendChild(el('h3', null, '📜 Créditos de memes'));
   body.appendChild(el('p', 'hint',
     'Imágenes y vídeos de Wikimedia Commons con licencia libre ' +
@@ -6776,6 +8333,89 @@ function renderCollection() {
     dl.appendChild(el('dd', null, value));
   });
   body.appendChild(dl);
+}
+
+
+function renderRadioSettings(body) {
+  body.appendChild(el('h3', null, '📻 Radio Meme lokura'));
+  body.appendChild(el('p', 'hint',
+    'Canciones originales absurdas sintetizadas en tu dispositivo ' +
+    '(sin archivos de audio). Se desbloquean jugando, suenan en ' +
+    'rotación y la letra sale tipo karaoke en la barra de la radio.'));
+  const actions = el('div', 'actions');
+  const enabledLabel = el('label', 'gfx-label');
+  const enabledCheck = document.createElement('input');
+  enabledCheck.type = 'checkbox';
+  enabledCheck.checked = radioPrefs.enabled;
+  enabledCheck.addEventListener('change', () => {
+    radioSetEnabled(enabledCheck.checked);
+    renderSettings();
+  });
+  enabledLabel.appendChild(enabledCheck);
+  enabledLabel.appendChild(document.createTextNode(' Radio activada'));
+  actions.appendChild(enabledLabel);
+  const volLabel = el('label', 'gfx-label', 'Volumen ');
+  const volRange = document.createElement('input');
+  volRange.type = 'range';
+  volRange.min = '0'; volRange.max = '1'; volRange.step = '0.05';
+  volRange.value = String(radioPrefs.volume);
+  volRange.addEventListener('input', () => {
+    radioPrefs.volume = Number(volRange.value);
+    saveRadioPrefs();
+    radioApplyVolume();
+  });
+  volLabel.appendChild(volRange);
+  actions.appendChild(volLabel);
+  const muteBtn = el('button', 'btn', radioPrefs.muted ? '🔇 Silenciada' : '🔊 Silenciar');
+  muteBtn.type = 'button';
+  muteBtn.addEventListener('click', () => {
+    radioSetMuted(!radioPrefs.muted);
+    renderSettings();
+  });
+  actions.appendChild(muteBtn);
+  const nextBtn = el('button', 'btn', '⏭️ Siguiente canción');
+  nextBtn.type = 'button';
+  nextBtn.addEventListener('click', () => {
+    if (!radioPrefs.enabled) radioSetEnabled(true);
+    else if (!radio.started) radioStart();
+    else radioNext(false);
+  });
+  actions.appendChild(nextBtn);
+  body.appendChild(actions);
+
+  const list = el('ul', 'song-list');
+  SONGS.forEach((song) => {
+    const unlocked = Logic.songUnlocked(state, song);
+    const li = el('li', 'song-item' + (unlocked ? '' : ' locked'));
+    li.appendChild(el('div', 'badge-name',
+      (unlocked ? '🎵 ' : '🔒 ') + song.title +
+      (song.artist ? ' · ' + song.artist : '')));
+    li.appendChild(el('div', 'badge-desc', unlocked
+      ? (song.description || '')
+      : '🔓 ' + cardHint(song.unlock) + '.'));
+    if (unlocked) {
+      const playBtn = el('button', 'btn', '▶️ Ponerla ahora');
+      playBtn.type = 'button';
+      playBtn.style.marginTop = '.4rem';
+      playBtn.addEventListener('click', () => {
+        radioPrefs.enabled = true;
+        saveRadioPrefs();
+        radioPlaySong(song);
+        showTicker('📻 Ahora suena: «' + song.title + '»');
+      });
+      li.appendChild(playBtn);
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = '🎤 Letra completa';
+      details.appendChild(summary);
+      (song.lyrics || []).forEach((line) => {
+        details.appendChild(el('div', null, line.text));
+      });
+      li.appendChild(details);
+    }
+    list.appendChild(li);
+  });
+  body.appendChild(list);
 }
 
 function renderSettings() {
@@ -6964,7 +8604,7 @@ function renderSettings() {
   helpActions.appendChild(helpBtn);
   body.appendChild(helpActions);
   const privacy = el('p', 'hint');
-  privacy.innerHTML = 'Meme lokura v0.9.0 · <a href="privacy.html">Política de privacidad</a>';
+  privacy.innerHTML = 'Meme lokura v0.10.0 (en desarrollo) · <a href="privacy.html">Política de privacidad</a>';
   body.appendChild(privacy);
 
   body.appendChild(el('h3', null, '⚠️ Zona peligrosa'));
@@ -7065,6 +8705,7 @@ function afterStateReplaced() {
   checkUnlocks();
   refreshMemeScreens();
   refreshTerraces();
+  refreshSecrets();
   refreshJumpButton();
   updateHud();
 }
@@ -7200,6 +8841,7 @@ function frame(now) {
     updatePlayer(dt);
     bots.forEach((bot) => updateBot(bot, dt));
     state.stats.playSeconds += dt;
+    updateHumor(dt);
   }
   shake = Math.max(0, shake - dt * 26);
   render3d(now, dt);

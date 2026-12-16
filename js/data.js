@@ -1,5 +1,5 @@
 /*
- * Meme lokura — datos del juego (v0.9.0).
+ * Meme lokura — datos del juego (v0.10.0 en desarrollo, sin publicar).
  *
  * Incremental «simulador de tarea física»: un mundo cenital con un hub
  * central («La Redacción») y campos llenos de memes que hay que recoger
@@ -8,15 +8,26 @@
  * depende del DOM, para poder probarse con Node.
  */
 (function (root, factory) {
-  const data = factory();
+  const humor = typeof module !== 'undefined' && module.exports
+    ? require('./humor.js')
+    : root.MemeLokuraHumor;
+  const data = factory(humor);
   if (typeof module !== 'undefined' && module.exports) module.exports = data;
   root.MemeLokuraData = data;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (HUMOR) {
   'use strict';
 
   // Mundo en coordenadas de juego (píxeles lógicos). El hub está en el
   // origen y las zonas ocupan los cuatro cuadrantes, unidas por pasillos
   // en cruz. `count` = memes del campo; `value` = risas base por meme.
+  // v0.10.0: fichas compactas y DOBLE densidad (600/840/1080/1360 =
+  // 3.880 memes frente a 1.940) en el mismo espacio, más la
+  // quinta zona del mapa grande (900 memes a 32 risas en la
+  // península este: 4.780 memes en total). El valor por meme
+  // baja en las zonas caras para no inflar la economía: el total por
+  // campo sube solo ~15-25 % (Foro 600, WhatsApp 2.100, Para Ti 7.560,
+  // Directo 27.200 risas base) y el inicio manual sigue igual (la red
+  // cuesta 50 clics en el Foro a 1 risa).
   const HUB = { name: 'La Redacción', x: 0, y: 0, radius: 230, publishRadius: 250 };
   // Huella sólida del edificio de La Redacción en píxeles lógicos
   // (20 px = 1 m). Medida sobre la geometría visible de buildHub():
@@ -32,32 +43,80 @@
     playerRadius: 8, botRadius: 10,
     publishPoint: { x: 0, y: 95 } // frente sur, dentro del anillo
   };
-  const WORLD = { minX: -1620, maxX: 1620, minY: -1240, maxY: 1240 };
+  // v0.10.0 mapa grande: isla con penínsulas (este con la 5ª zona,
+// noroeste/suroeste con rincones ocultos y playa sureste).
+  const WORLD = { minX: -2620, maxX: 2820, minY: -2020, maxY: 2020 };
 
   const ZONES = [
     {
       id: 'foro', icon: '🕸️', name: 'Foro perdido',
       description: 'Hilos de 2009 que nadie cerró. Memes fosilizados, pero valen.',
-      x: -1520, y: -1140, w: 1120, h: 800, count: 300, value: 1, seed: 1337,
+      x: -1520, y: -1140, w: 1120, h: 800, count: 600, value: 1, seed: 1337,
       hue: 265, bonus: { type: 'value', amount: 0.25, text: '+25 % de valor por meme' }
     },
     {
       id: 'whatsapp', icon: '💬', name: 'Grupo de WhatsApp',
       description: '4.812 mensajes sin leer y tu tía reenviando cadenas.',
-      x: 400, y: -1140, w: 1120, h: 800, count: 420, value: 4, seed: 4242,
+      x: 400, y: -1140, w: 1120, h: 800, count: 840, value: 2.5, seed: 4242,
       hue: 145, bonus: { type: 'backpack', amount: 20, text: '+20 de capacidad de mochila' }
     },
     {
       id: 'parati', icon: '📱', name: 'Para Ti',
       description: 'El algoritmo te conoce mejor que tu madre. Scroll infinito.',
-      x: -1520, y: 340, w: 1120, h: 800, count: 540, value: 12, seed: 777,
+      x: -1520, y: 340, w: 1120, h: 800, count: 1080, value: 7, seed: 777,
       hue: 330, bonus: { type: 'speed', amount: 0.15, text: '+15 % de velocidad (tú y tus bots)' }
     },
     {
       id: 'directo', icon: '🔴', name: 'Directo infinito',
       description: 'Lleva 19 días en directo. El chat es puro meme concentrado.',
-      x: 400, y: 340, w: 1120, h: 800, count: 680, value: 35, seed: 9001,
+      x: 400, y: 340, w: 1120, h: 800, count: 1360, value: 20, seed: 9001,
       hue: 15, bonus: { type: 'value', amount: 0.5, text: '+50 % de valor por meme' }
+    },
+    {
+      // Quinta zona visible en la península este del mapa grande.
+      // Se abre con una llave viral como las demás: limpiar las 4
+      // zonas clásicas da 4 llaves y abrir las 3 cerradas gasta 3,
+      // así que siempre queda la llave para esta. Partidas viejas:
+      // entra bloqueada y sin tocar el progreso de las demás.
+      id: 'nocturno', icon: '🌙', name: 'Modo nocturno',
+      description: 'Memes que solo salen de madrugada. El brillo al mínimo y la vergüenza también.',
+      x: 1770, y: -370, w: 760, h: 980, count: 900, value: 32, seed: 5150,
+      hue: 222, lobe: { halfW: 520, halfH: 620, radius: 380 },
+      bonus: { type: 'backpack', amount: 30, text: '+30 de capacidad de mochila' }
+    }
+  ];
+
+  // Rincones ocultos del mapa grande (v0.10.0): no salen en el
+  // minimapa hasta descubrirlos explorando fuera de los senderos.
+  // Descubrimiento permanente; cofre una vez por temporada (como las
+  // terrazas). Recompensa = rewardFactor × valor base de tu mejor
+  // zona desbloqueada × multiplicador, para que merezca la pena sin
+  // romper la economía si se encuentra pronto. Al menos dos se
+  // alcanzan sin salto; el mirador exige las zapatillas con muelles.
+  const SECRETS = [
+    {
+      id: 'claro-bosque', icon: '🌲', name: 'Claro de los memes perdidos',
+      description: 'Un claro tras el bosque denso del noroeste. Alguien dejó un cofre y cero explicaciones.',
+      x: -1980, y: -1380, r: 300, discoverR: 320, claimR: 170,
+      rewardFactor: 240, requiresJump: false,
+      foundLine: '🌲 ¡Un claro secreto! Los memes perdidos tenían hasta hamaca.',
+      hint: 'Un sendero de hierba pisada se pierde hacia el noroeste…'
+    },
+    {
+      id: 'cueva-cascada', icon: '💦', name: 'Cueva tras la cascada',
+      description: 'Tras la cascada del suroeste hay una cueva fresquita y un cofre que no se moja ni queriendo.',
+      x: -1880, y: 1380, r: 300, discoverR: 340, claimR: 180,
+      rewardFactor: 650, requiresJump: false,
+      foundLine: '💦 ¡Cueva secreta tras la cascada! El cofre lleva paraguas incorporado.',
+      hint: 'Se oye agua cayendo hacia el suroeste, lejos del sendero…'
+    },
+    {
+      id: 'mirador-dorado', icon: '🌅', name: 'Mirador del meme dorado',
+      description: 'Una mesa alta al noreste con telescopio, bandera y el mejor atardecer de la isla.',
+      x: 1720, y: -1320, r: 240, discoverR: 360, claimR: 150,
+      rewardFactor: 1100, requiresJump: true, mesaHeight: 2.35,
+      foundLine: '🌅 ¡Mirador secreto! Desde aquí hasta el algoritmo parece majo.',
+      hint: 'Algo brilla en lo alto del noreste. Habrá que saltar…'
     }
   ];
 
@@ -115,7 +174,7 @@
   };
   // Cofre de terraza: risas = valor base de la zona × este factor
   // (× multiplicador de valor), una vez por temporada y terraza.
-  const TERRACE_REWARD_MULT = 150;
+  const TERRACE_REWARD_MULT = 240; // v0.10.0: compensa el menor valor/meme (cofres ≈240/600/4.800)
 
   const BASE = {
     backpackCapacity: 12,
@@ -126,13 +185,22 @@
 
   // Memes especiales deterministas dentro de cada campo.
   const SPECIALS = {
-    goldenEvery: 173, goldenOffset: 42, goldenMultiplier: 50,
-    explosiveEvery: 67, explosiveOffset: 13, explosiveRadius: 190
+    // Con el doble de memes, los dorados salen cada ~347 (mismo número
+    // aprox. por campo que antes) y los explosivos cada ~127: cadenas
+    // más densas y satisfactorias sin convertirlo en fuegos artificiales.
+    goldenEvery: 347, goldenOffset: 42, goldenMultiplier: 50,
+    explosiveEvery: 127, explosiveOffset: 13, explosiveRadius: 190
+  };
+  // Ficha-meme compacta v0.10.0 (metros): moneda vertical con cara,
+  // borde y sombra; antes orbe de 0,92 m de diámetro flotando.
+  const COLLECTIBLE = {
+    radius: 0.34, thickness: 0.1, hover: 0.62,
+    goldenScale: 1.5, explosiveScale: 1.25
   };
 
   // metric: collected | published | totalLifetime | zonesCleared |
   //         goldenMemes | explosiveMemes | botsTotal | seasons
-  const ACHIEVEMENTS = [
+  const ACHIEVEMENTS_BASE = [
     { id: 'primer-meme', icon: '😂', name: 'Primer meme', description: 'Recoge 1 meme.', metric: 'collected', threshold: 1 },
     { id: 'cien-memes', icon: '🧺', name: 'Cosecha seria', description: 'Recoge 100 memes.', metric: 'collected', threshold: 100 },
     { id: 'mil-memes', icon: '🚜', name: 'Segadora de memes', description: 'Recoge 1.000 memes.', metric: 'collected', threshold: 1000 },
@@ -140,7 +208,9 @@
     { id: 'mil-risas', icon: '🤣', name: 'Mil risas', description: 'Consigue 1.000 risas en total.', metric: 'totalLifetime', threshold: 1000 },
     { id: 'cien-mil-risas', icon: '🌆', name: 'Ciudad en carcajada', description: 'Consigue 100.000 risas en total.', metric: 'totalLifetime', threshold: 100000 },
     { id: 'primera-zona', icon: '🧹', name: 'Campo limpio', description: 'Limpia una zona al 100 %.', metric: 'zonesCleared', threshold: 1 },
-    { id: 'internet-limpio', icon: '✨', name: 'Internet impoluto', description: 'Limpia las 4 zonas al 100 %.', metric: 'zonesCleared', threshold: 4 },
+    { id: 'internet-limpio', icon: '✨', name: 'Internet impoluto', description: 'Limpia las 5 zonas al 100 %.', metric: 'zonesCleared', threshold: 5 },
+    { id: 'primer-secreto', icon: '🧭', name: 'Explorador de memes', description: 'Descubre 1 rincón oculto de la isla.', metric: 'secrets', threshold: 1 },
+    { id: 'todos-secretos', icon: '🗺️', name: 'Cartógrafo lokura', description: 'Descubre los 3 rincones ocultos de la isla.', metric: 'secrets', threshold: 3 },
     { id: 'dorado', icon: '🌟', name: '¡Era dorado!', description: 'Recoge 1 meme dorado.', metric: 'goldenMemes', threshold: 1 },
     { id: 'explosivo', icon: '🧨', name: 'Cadena de risas', description: 'Detona 1 meme explosivo.', metric: 'explosiveMemes', threshold: 1 },
     { id: 'primer-bot', icon: '🤖', name: 'Ya no estás solo', description: 'Compra tu primer bot ayudante.', metric: 'botsTotal', threshold: 1 },
@@ -153,7 +223,7 @@
 // `media: { type: 'image'|'video', src, alt, credit, creditUrl }`
 // (memes virales con atribución); el panel Colección ya lo renderiza
 // y el guardado no se ve afectado (solo guarda los ids desbloqueados).
-  const PHRASES = [
+  const PHRASES_BASE = [
     { id: 'inicio', text: '«Empiezo el lunes» — yo, desde 2019.', metric: 'collected', threshold: 0 },
     { id: 'cafe', text: 'Mi personalidad antes del café está en modo avión.', metric: 'collected', threshold: 25 },
     { id: 'grupo', text: 'Salí del grupo… mentalmente. Sigo dentro por los memes.', metric: 'collected', threshold: 150 },
@@ -165,7 +235,9 @@
     { id: 'leyenda', text: 'Mi meme sobrevivió a tres cambios de algoritmo.', metric: 'zonesCleared', threshold: 2 },
     { id: 'dorado', text: 'Atrapé el meme dorado y no pienso soltarlo.', metric: 'goldenMemes', threshold: 1 },
     { id: 'explosivo', text: 'Exploté de risa. Literalmente. Hay testigos.', metric: 'explosiveMemes', threshold: 1 },
-    { id: 'temporada', text: 'Nueva temporada, mismo protagonista, peores decisiones.', metric: 'seasons', threshold: 1 }
+    { id: 'temporada', text: 'Nueva temporada, mismo protagonista, peores decisiones.', metric: 'seasons', threshold: 1 },
+    { id: 'secreto', text: 'El minimapa no lo sabía. Yo sí. Bueno, ahora sí.', metric: 'secrets', threshold: 1 },
+    { id: 'secretos-todos', text: 'Tres rincones ocultos y ni uno con wifi decente.', metric: 'secrets', threshold: 3 }
   ];
 
   // Tarjetas de memes reales (v0.4.0): imágenes y vídeos virales con
@@ -174,7 +246,7 @@
   // en app.js, sin copiar la obra original). Se desbloquean por hitos
   // como las frases; el guardado solo guarda los ids (state.memeCards).
   // media.src es relativo a la raíz del juego (assets/memes/...).
-  const MEME_CARDS = [
+  const MEME_CARDS_BASE = [
     { id: 'gata-portatil', name: 'Gata ante el portátil', description: 'Mirada fija. El portátil sabe lo que hizo.', metric: 'collected', threshold: 10,
       media: { type: 'image', src: 'assets/memes/gata-portatil.jpg', alt: 'Gata mirando fijamente un portátil', credit: 'Dreysacz, dominio público, vía Wikimedia Commons', creditUrl: 'https://commons.wikimedia.org/wiki/File:Dreysaczens_Antivir.jpg' } },
     { id: 'recre-drake', name: 'No / Sí (recreación)', description: 'Formato de dos paneles recreado con personaje propio.', metric: 'collected', threshold: 30, recreation: 'drake' },
@@ -228,11 +300,18 @@
   ];
 
   // Caras de los memes del campo (sprites dibujados en canvas).
-  const MEME_FACES = ['😂', '🤣', '😆', '🤪', '😹', '🙃', '😜', '🥴', '😏', '🤯'];
+  const MEME_FACES = ['😂', '🤣', '😆', '🤪', '😹', '🙃', '😜', '🥴', '😏', '🤯', '😎', '🤠', '🥳', '😺'];
 
+  // Humor v0.10.0 (js/humor.js, contenido original de agentes):
+  // más frases, logros y recreaciones; líneas/eventos para el juego.
+  const humor = HUMOR || {};
+  const ACHIEVEMENTS = ACHIEVEMENTS_BASE.concat(humor.ACHIEVEMENTS_EXTRA || []);
+  const PHRASES = PHRASES_BASE.concat(humor.PHRASES_EXTRA || []);
+  const MEME_CARDS = MEME_CARDS_BASE.concat(
+    (humor.RECREATIONS_EXTRA || []).map((r) => Object.assign({}, r)));
   return {
-    HUB, WORLD, ZONES, TOOLS, UPGRADES, BOTS, MAX_BOTS, BASE, SPECIALS,
+    HUB, WORLD, ZONES, SECRETS, TOOLS, UPGRADES, BOTS, MAX_BOTS, BASE, SPECIALS,
     ACHIEVEMENTS, PHRASES, MEME_CARDS, MEME_FACES, JUMP_ABILITY, TERRACE_REWARD_MULT,
-    MANUAL_COLLECT, BUILDING
+    MANUAL_COLLECT, BUILDING, COLLECTIBLE, HUMOR: humor
   };
 });

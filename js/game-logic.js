@@ -1,5 +1,5 @@
 /*
- * Meme lokura — lógica pura del juego v0.6.0 (sin DOM ni almacenamiento).
+ * Meme lokura — lógica pura del juego v0.10.0 en desarrollo (sin DOM ni almacenamiento).
  *
  * Incremental «simulador de tarea física»: recoger memes en campos,
  * llevarlos en la mochila a La Redacción y publicarlos por risas;
@@ -63,6 +63,8 @@
       memeCards: [], // tarjetas de memes reales desbloqueadas (v0.4.0)
       jumpUnlocked: false, // zapatillas con muelles (v0.6.0)
       terracesClaimed: {}, // cofres de terraza cobrados esta temporada
+      secretsFound: {}, // rincones ocultos descubiertos (permanente)
+      secretsClaimed: {}, // cofres de rincones cobrados esta temporada
       achievements: [],
       tutorialSeen: false,
       stats: {
@@ -171,6 +173,20 @@
         ? raw.terracesClaimed : {};
       DATA.ZONES.forEach((z) => {
         if (claimed[z.id]) state.terracesClaimed[z.id] = true;
+      });
+      // Mapa grande v0.10.0: partidas viejas sin secretos = ninguno
+      // descubierto ni cobrado; la quinta zona entra bloqueada por
+      // el bucle de zonas de arriba sin tocar las demás.
+      const found = raw.secretsFound && typeof raw.secretsFound === 'object'
+        ? raw.secretsFound : {};
+      const secretClaimed = raw.secretsClaimed &&
+        typeof raw.secretsClaimed === 'object' ? raw.secretsClaimed : {};
+      (DATA.SECRETS || []).forEach((secret) => {
+        if (found[secret.id]) state.secretsFound[secret.id] = true;
+        if (secretClaimed[secret.id]) {
+          state.secretsClaimed[secret.id] = true;
+          state.secretsFound[secret.id] = true; // cobrado ⇒ descubierto
+        }
       });
       const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
       state.stats.playSeconds = finiteNonNegative(stats.playSeconds);
@@ -344,6 +360,48 @@
     return { ok: true, gained };
   }
 
+  // ---------- Rincones ocultos (mapa grande v0.10.0) ----------
+  function secretDef(secretId) {
+    return (DATA.SECRETS || []).find((secret) => secret.id === secretId) || null;
+  }
+  function secretsFoundCount(state) {
+    return (DATA.SECRETS || []).filter((secret) =>
+      state.secretsFound && state.secretsFound[secret.id]).length;
+  }
+  /** Solo se dibuja en el minimapa lo ya descubierto explorando. */
+  function secretVisibleOnMinimap(state, secretId) {
+    return Boolean(state.secretsFound && state.secretsFound[secretId]);
+  }
+  function discoverSecret(state, secretId) {
+    const def = secretDef(secretId);
+    if (!def) return { ok: false };
+    if (!state.secretsFound) state.secretsFound = {};
+    if (state.secretsFound[secretId]) return { ok: false, reason: 'found', secret: def };
+    state.secretsFound[secretId] = true;
+    return { ok: true, secret: def };
+  }
+  function secretReward(state, secretId) {
+    const def = secretDef(secretId);
+    if (!def) return 0;
+    const open = DATA.ZONES.filter((z) => state.zones[z.id].unlocked);
+    const best = open.length
+      ? Math.max.apply(null, open.map((z) => z.value)) : 1;
+    return Math.round(def.rewardFactor * best * valueMultiplier(state));
+  }
+  /** Cobra el cofre del rincón (una vez por temporada). */
+  function claimSecret(state, secretId) {
+    const def = secretDef(secretId);
+    if (!def || !state.secretsFound || !state.secretsFound[secretId]) {
+      return { ok: false, reason: 'not-found' };
+    }
+    if (!state.secretsClaimed) state.secretsClaimed = {};
+    if (state.secretsClaimed[secretId]) return { ok: false, reason: 'claimed' };
+    const gained = secretReward(state, secretId);
+    state.secretsClaimed[secretId] = true;
+    addRisas(state, gained);
+    return { ok: true, gained, secret: def };
+  }
+
   // ---------- Recoger, publicar, desbloquear ----------
   function addRisas(state, amount) {
     const value = finiteNonNegative(amount);
@@ -507,6 +565,7 @@
     state.seasons += 1;
     state.keys = 0;
     state.terracesClaimed = {}; // los cofres se reponen cada temporada
+    state.secretsClaimed = {}; // idem rincones ocultos (descubiertos se quedan)
     state.backpack.count = 0;
     state.backpack.value = 0;
     DATA.ZONES.forEach((z, i) => {
@@ -541,7 +600,7 @@
     if (!openZones.length) return empty;
     const avgValue = openZones.reduce((s, z) => s + memeValue(state, z.id, 'normal'), 0) /
       openZones.length;
-    const avgDistance = 950; // hub ↔ centro de un campo, aprox.
+    const avgDistance = 1150; // hub ↔ centro de un campo (mapa grande), aprox.
     let memesPerSecond = 0;
     DATA.BOTS.forEach((b) => {
       const n = state.bots[b.id] || 0;
@@ -596,6 +655,7 @@
       case 'explosiveMemes': return state.stats.explosiveMemes;
       case 'botsTotal': return botsTotal(state);
       case 'seasons': return state.seasons;
+      case 'secrets': return secretsFoundCount(state);
       default: return 0;
     }
   }
@@ -623,6 +683,62 @@
       }
     });
     return { achievements: newAchievements, phrases: newPhrases, cards: newCards };
+  }
+
+
+  // ---------- Pantallas sin recorte (v0.10.0) ----------
+  /**
+   * Ajuste «contain»: rectángulo destino centrado que muestra la
+   * fuente ENTERA dentro de la caja, sin recortar ni estirar.
+   * Lo usan vallas/postes, pantalla de vídeo y tarjetas.
+   */
+  function fitContain(srcW, srcH, boxW, boxH) {
+    const sw = Math.max(1, Number(srcW) || 1);
+    const sh = Math.max(1, Number(srcH) || 1);
+    const bw = Math.max(1, Number(boxW) || 1);
+    const bh = Math.max(1, Number(boxH) || 1);
+    const scale = Math.min(bw / sw, bh / sh);
+    const w = sw * scale;
+    const h = sh * scale;
+    return { x: (bw - w) / 2, y: (bh - h) / 2, w, h, scale };
+  }
+
+  // ---------- Radio Meme lokura (v0.10.0) ----------
+  function songUnlocked(state, song) {
+    if (!song) return false;
+    if (!song.unlock) return true;
+    return metricValue(state, song.unlock.metric) >= song.unlock.threshold;
+  }
+  function unlockedSongs(state, songs) {
+    return (songs || []).filter((song) => songUnlocked(state, song));
+  }
+  /** Duración total de una canción en beats (melodía o letra). */
+  function songBeats(song) {
+    let end = 0;
+    (song.melody || []).forEach((n) => {
+      end = Math.max(end, (n.beat || 0) + (n.dur || 0));
+    });
+    (song.lyrics || []).forEach((l) => { end = Math.max(end, l.beat || 0); });
+    return Math.ceil(end / 4) * 4; // redondea a compases completos
+  }
+
+  // ---------- Eventos graciosos (v0.10.0) ----------
+  /**
+   * Premio de un evento aleatorio: un puñado de risas escalado con
+   * tu herramienta/zona más valiosa desbloqueada, sin romper la
+   * economía (equivale a media mochila aprox. de la mejor zona).
+   */
+  function funnyEventReward(state) {
+    const open = DATA.ZONES.filter((z) => state.zones[z.id].unlocked);
+    const best = open.length
+      ? Math.max.apply(null, open.map((z) => memeValue(state, z.id, 'normal')))
+      : 1;
+    return Math.max(5, Math.round(best * 6));
+  }
+  function applyFunnyEvent(state) {
+    const gained = funnyEventReward(state);
+    addRisas(state, gained);
+    return { ok: true, gained };
   }
 
   // ---------- Formato ----------
@@ -719,6 +835,12 @@
     buyJump,
     terraceReward,
     claimTerrace,
+    secretDef,
+    secretsFoundCount,
+    secretVisibleOnMinimap,
+    discoverSecret,
+    secretReward,
+    claimSecret,
     addRisas,
     collectMeme,
     collectMemeForBot,
@@ -733,6 +855,12 @@
     applyOfflineEarnings,
     metricValue,
     checkUnlocks,
+    fitContain,
+    songUnlocked,
+    unlockedSongs,
+    songBeats,
+    funnyEventReward,
+    applyFunnyEvent,
     formatNumber,
     formatDuration
   };

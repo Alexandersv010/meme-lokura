@@ -1,4 +1,4 @@
-/* Meme lokura v0.9.0 — mundo 3D en primera persona + HUD/paneles */
+/* Meme lokura v0.10.0 en desarrollo — mundo 3D en primera persona + HUD/paneles */
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%; overflow: hidden;
@@ -263,7 +263,7 @@ textarea#save-code {
 }
 .meme-card.locked { opacity: .55; }
 .meme-card-media {
-  width: 100%; aspect-ratio: 4 / 3; object-fit: cover;
+  width: 100%; aspect-ratio: 4 / 3; object-fit: contain; /* v0.10.0: meme completo, sin recorte */
   border-radius: 10px; background: #180d38; display: block;
 }
 .meme-card-placeholder {
@@ -306,4 +306,55 @@ textarea#save-code {
     from { transform: rotate(0deg); }
     to { transform: rotate(90deg); }
   }
+}
+
+/* --- Humor en directo + Radio Meme lokura (v0.10.0) --- */
+.humor-ticker {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  top: calc(7.6rem + env(safe-area-inset-top)); z-index: 9;
+  margin: 0; padding: .35rem 1rem; border-radius: 999px; text-align: center;
+  background: rgba(43,26,82,.78); border: 1px solid rgba(255,209,102,.55);
+  color: #ffe9b8; font-size: .88rem; pointer-events: none; max-width: 92vw;
+}
+.humor-ticker[hidden] { display: none; }
+.humor-ticker.show { animation: ticker-in .35s ease-out; }
+@keyframes ticker-in {
+  from { opacity: 0; transform: translate(-50%, -8px) scale(.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.radio-bar {
+  position: fixed; left: .6rem; z-index: 11;
+  bottom: calc(5.4rem + env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: .45rem;
+  background: rgba(27,16,53,.88); border: 1px solid rgba(255,95,162,.55);
+  border-radius: 16px; padding: .4rem .55rem; max-width: min(430px, 72vw);
+  backdrop-filter: blur(4px);
+}
+.radio-bar[hidden] { display: none; }
+.radio-meta { min-width: 0; }
+.radio-title {
+  font-weight: 800; font-size: .82rem; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.radio-lyric {
+  color: #ffd1e8; font-size: .8rem; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-height: 1em;
+}
+.radio-btn {
+  flex: none; width: 2.2rem; height: 2.2rem; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.35); background: #3a2480;
+  color: #fff; font-size: 1rem; cursor: pointer; font-family: inherit;
+}
+.radio-btn:active { transform: scale(.93); }
+.song-list { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .45rem; }
+.song-item {
+  background: #2e1c5c; border: 1px solid rgba(255,255,255,.12);
+  border-radius: 12px; padding: .55rem .8rem; font-size: .92rem;
+}
+.song-item.locked { opacity: .55; }
+.song-item details { margin-top: .35rem; color: #c9bdf2; font-size: .85rem; }
+.song-item summary { cursor: pointer; }
+@media (max-width: 560px) {
+  .radio-bar { bottom: calc(9.6rem + env(safe-area-inset-bottom)); max-width: 62vw; }
+  .humor-ticker { top: calc(8.6rem + env(safe-area-inset-top)); font-size: .8rem; }
 }

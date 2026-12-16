@@ -10,6 +10,7 @@ const Logic = require('../js/game-logic.js');
 const Save = require('../js/save-adapter.js');
 const DATA = require('../js/data.js');
 const Terrain = require('../js/terrain.js');
+const SONGS = require('../js/songs.js').SONGS;
 
 let passed = 0;
 function test(name, fn) {
@@ -18,10 +19,10 @@ function test(name, fn) {
   console.log('  ✓ ' + name);
 }
 
-console.log('Meme lokura v0.9.0 — pruebas de lógica y terreno');
+console.log('Meme lokura v0.10.0 (en desarrollo) — pruebas de lógica y terreno');
 
-test('hay 4 zonas con cientos de memes y solo la primera abierta', () => {
-  assert.strictEqual(DATA.ZONES.length, 4);
+test('hay 5 zonas con cientos de memes y solo la primera abierta', () => {
+  assert.strictEqual(DATA.ZONES.length, 5);
   const state = Logic.createInitialState(0);
   assert.strictEqual(state.version, 2);
   DATA.ZONES.forEach((z, i) => {
@@ -358,7 +359,7 @@ test('cofres de terraza: recompensa por zona, única por temporada', () => {
   assert.strictEqual(Logic.claimTerrace(state, 'whatsapp').ok, false); // bloqueada
   const first = Logic.claimTerrace(state, 'foro');
   assert.strictEqual(first.ok, true);
-  assert.strictEqual(first.gained, 150); // 1 × 150 × multiplicador 1
+  assert.strictEqual(first.gained, 240); // 1 × 240 × multiplicador 1 (v0.10.0)
   assert.strictEqual(Logic.claimTerrace(state, 'foro').ok, false);
   // Nueva temporada: cofres repuestos, salto conservado.
   state.jumpUnlocked = true;
@@ -402,10 +403,13 @@ test('isla orgánica: contiene todos los memes y no es un cuadrado', () => {
       assert.ok(!Terrain.terraceAt(x, y), 'meme normal sobre una terraza');
     }
   });
-  assert.strictEqual(total, 1940);
+  assert.strictEqual(total, 4780);
   // Las esquinas del rectángulo viejo quedan fuera (no es cuadrado)
+  // y el mapa grande contiene las penínsulas nuevas.
   // y los lóbulos no se solapan ni invaden el hub.
-  assert.ok(Terrain.islandSDF(-1720, -1340) > 0);
+  assert.ok(Terrain.islandSDF(-2620, -2020) > 0);
+  assert.ok(Terrain.insideIsland(2150, 120), 'península este jugable');
+  assert.ok(Terrain.insideIsland(-1980, -1380), 'claro oculto jugable');
   DATA.ZONES.forEach((zone) => {
     assert.ok(!Terrain.insideZone(zone, 0, 0), 'lóbulo sobre el hub');
   });
@@ -589,5 +593,244 @@ test('los bots rodean La Redacción sin atravesarla ni atascarse', () => {
   assert.ok(Math.hypot(b.publishPoint.x, b.publishPoint.y) <
     DATA.HUB.publishRadius);
 });
+
+
+test('v0.10.0 densidad: doble de fichas compactas sin inflar la economía', () => {
+  const counts = DATA.ZONES.map((z) => z.count);
+  assert.deepStrictEqual(counts, [600, 840, 1080, 1360, 900]);
+  assert.strictEqual(counts.reduce((a, b) => a + b, 0), 4780);
+  // Ficha compacta: diámetro menor que el orbe anterior (0,92 m).
+  assert.ok(DATA.COLLECTIBLE.radius * 2 < 0.92);
+  // Total base por campo: sube poco frente a v0.9.0 (300/1680/6480/23800).
+  const totals = DATA.ZONES.map((z) => z.count * z.value);
+  assert.deepStrictEqual(totals, [600, 2100, 7560, 27200, 28800]);
+  // Inicio manual intacto: la red cuesta 50 memes del Foro.
+  assert.strictEqual(DATA.TOOLS[1].cost / DATA.ZONES[0].value, 50);
+  // Partida vieja (taken de 300) se adapta a la nueva densidad.
+  const old = Logic.createInitialState(0);
+  old.zones.foro.taken = '1'.repeat(120) + '0'.repeat(180);
+  const restored = Logic.sanitizeState(old, 0);
+  assert.strictEqual(restored.zones.foro.taken.length, 600);
+  assert.strictEqual(Logic.zoneCollected(restored, 'foro'), 120);
+});
+
+test('v0.10.0 pantallas contain: el meme entra completo, sin recorte', () => {
+  // Vertical, horizontal, cuadrado y panorámico en caja 512×320.
+  [[400, 800], [800, 400], [500, 500], [1920, 1080], [1080, 1920]].forEach(([w, h]) => {
+    const fit = Logic.fitContain(w, h, 512, 320);
+    assert.ok(fit.w <= 512 && fit.h <= 320, 'cabe en la caja');
+    assert.ok(Math.abs(fit.w / fit.h - w / h) < 0.001, 'proporción intacta');
+    assert.ok(Math.abs(fit.x - (512 - fit.w) / 2) < 0.001, 'centrado X');
+    assert.ok(Math.abs(fit.y - (320 - fit.h) / 2) < 0.001, 'centrado Y');
+    assert.ok(fit.w === 512 || fit.h === 320, 'toca un borde (máximo tamaño)');
+  });
+});
+
+test('v0.10.0 humor: frases, tarjetas, líneas y eventos presentes', () => {
+  assert.ok(DATA.PHRASES.length >= 36);
+  assert.ok(DATA.ACHIEVEMENTS.length >= 21);
+  assert.ok(DATA.MEME_CARDS.length >= 36);
+  const recre = DATA.MEME_CARDS.filter((c) => c.panels);
+  assert.strictEqual(recre.length, 8);
+  recre.forEach((c) => assert.ok(c.panels.length >= 2 && c.panels.length <= 4));
+  const humor = DATA.HUMOR;
+  ['publish', 'golden', 'explosive', 'buy', 'idle'].forEach((kind) => {
+    assert.ok(humor.LINES[kind].length >= 6, kind);
+  });
+  assert.strictEqual(humor.EVENTS.length, 12);
+  const state = Logic.createInitialState(0);
+  const reward = Logic.funnyEventReward(state);
+  assert.ok(reward >= 5 && reward <= 60, 'premio inicial razonable: ' + reward);
+  const before = state.risas;
+  const result = Logic.applyFunnyEvent(state);
+  assert.strictEqual(state.risas, before + result.gained);
+  // Ids únicos en todo el contenido desbloqueable.
+  [DATA.PHRASES, DATA.ACHIEVEMENTS, DATA.MEME_CARDS].forEach((list) => {
+    const ids = list.map((d) => d.id);
+    assert.strictEqual(new Set(ids).size, ids.length);
+  });
+});
+
+test('v0.10.0 radio: 6 canciones originales con letra y desbloqueo', () => {
+  assert.strictEqual(SONGS.length, 6);
+  assert.ok(SONGS.some((s) => s.title === 'Me han pellizcado un huevo'));
+  const sung = SONGS.find((s) => s.id === 'pellizcado-huevo');
+  assert.strictEqual(sung.audio, 'assets/audio/me-han-pellizcado-un-huevo.mp3', 'versión cantada con voz');
+  assert.strictEqual(sung.unlock, null, 'cantada libre desde el inicio');
+  // Las seis canciones suenan cantadas con voz (audio ligero).
+  SONGS.forEach((song) => {
+    assert.ok(/^assets\/audio\/[a-z0-9-]+\.mp3$/.test(song.audio || ''),
+      song.title + ' cantada con voz en assets/audio');
+    assert.ok(song.lyrics.some((l) => l.text.includes(song.title.split(' que ')[0])),
+      song.title + ' título en la letra');
+  });
+  const state = Logic.createInitialState(0);
+  const free = Logic.unlockedSongs(state, SONGS);
+  assert.ok(free.length >= 2, 'al menos 2 canciones desde el inicio');
+  SONGS.forEach((song) => {
+    assert.ok(song.bpm >= 90 && song.bpm <= 160, song.title + ' bpm');
+    assert.ok(song.melody.length >= 24, song.title + ' melodía');
+    assert.ok(song.lyrics.length >= 6, song.title + ' letra');
+    let lastBeat = -1;
+    song.melody.forEach((note) => {
+      assert.ok(note.beat >= lastBeat, song.title + ' beats ordenados');
+      assert.ok(note.dur >= 0.25, song.title + ' duración');
+      assert.ok(typeof note.syllable === 'string' && note.syllable.length,
+        song.title + ' sílaba por nota');
+      lastBeat = note.beat;
+    });
+    const beats = Logic.songBeats(song);
+    assert.ok(beats >= 64 && beats <= 160, song.title + ' duración ' + beats);
+    assert.strictEqual(beats % 4, 0, 'compases completos');
+    song.lyrics.forEach((line) => assert.ok(line.beat < beats));
+  });
+  // Desbloqueo por progreso.
+  state.stats.collected = 100000;
+  state.stats.published = 100000;
+  state.totalLifetime = 10000000;
+  state.stats.goldenMemes = 100;
+  state.stats.explosiveMemes = 100;
+  state.seasons = 10;
+  DATA.ZONES.forEach((z) => { state.zones[z.id].cleared = true; });
+  assert.strictEqual(Logic.unlockedSongs(state, SONGS).length, 6);
+});
+
+test('mapa grande: isla mayor, quinta zona sin solapes y sendero este suave', () => {
+  // Superficie aproximada por muestreo: crece >50 % frente a la
+  // isla v0.6.0 (~22.200 m²) sin perder las zonas clásicas.
+  let inside = 0;
+  for (let x = -2600; x <= 2800; x += 40) {
+    for (let y = -2000; y <= 2000; y += 40) {
+      if (Terrain.insideIsland(x, y, 0)) inside += 1;
+    }
+  }
+  const areaM2 = inside * 1600 * 0.0025;
+  assert.ok(areaM2 > 33000, 'isla grande: ' + Math.round(areaM2) + ' m²');
+  // Ningún lóbulo se solapa con otro ni con el hub; todos los
+  // centros están dentro de la isla jugable.
+  DATA.ZONES.forEach((zone) => {
+    const c = Terrain.zoneCenter(zone);
+    assert.ok(Terrain.insideIsland(c.x, c.y), zone.id + ' dentro de la isla');
+    assert.ok(!Terrain.insideZone(zone, 0, 0), zone.id + ' no invade el hub');
+  });
+  for (let i = 0; i < DATA.ZONES.length; i += 1) {
+    for (let j = i + 1; j < DATA.ZONES.length; j += 1) {
+      let overlap = 0;
+      for (let x = -2600; x <= 2800; x += 50) {
+        for (let y = -2000; y <= 2000; y += 50) {
+          if (Terrain.insideZone(DATA.ZONES[i], x, y) &&
+              Terrain.insideZone(DATA.ZONES[j], x, y)) overlap += 1;
+        }
+      }
+      assert.strictEqual(overlap, 0,
+        DATA.ZONES[i].id + ' solapa con ' + DATA.ZONES[j].id);
+    }
+  }
+  // La quinta zona se abre con llave y su bonus suma mochila.
+  const state = Logic.createInitialState(0);
+  assert.strictEqual(state.zones.nocturno.unlocked, false);
+  assert.strictEqual(Logic.unlockZone(state, 'nocturno').ok, false);
+  state.keys = 1;
+  const capBefore = Logic.backpackCapacity(state);
+  assert.strictEqual(Logic.unlockZone(state, 'nocturno').ok, true);
+  state.zones.nocturno.cleared = true;
+  assert.strictEqual(Logic.backpackCapacity(state), capBefore + 30);
+});
+
+test('rincones ocultos: descubrir, cobrar por temporada y minimapa', () => {
+  assert.strictEqual(DATA.SECRETS.length, 3);
+  assert.ok(DATA.SECRETS.filter((secret) => !secret.requiresJump).length >= 2,
+    'al menos dos sin salto');
+  const state = Logic.createInitialState(0);
+  DATA.SECRETS.forEach((secret) => {
+    assert.ok(Terrain.insideIsland(secret.x, secret.y), secret.id + ' en la isla');
+    assert.strictEqual(Terrain.zoneAt(secret.x, secret.y), null,
+      secret.id + ' fuera de las zonas (no bloquea progresión)');
+    assert.strictEqual(Logic.secretVisibleOnMinimap(state, secret.id), false,
+      secret.id + ' oculto en el minimapa');
+    assert.strictEqual(Logic.claimSecret(state, secret.id).ok, false,
+      'sin descubrir no se cobra');
+  });
+  const found = Logic.discoverSecret(state, 'claro-bosque');
+  assert.strictEqual(found.ok, true);
+  assert.strictEqual(Logic.discoverSecret(state, 'claro-bosque').ok, false);
+  assert.strictEqual(Logic.secretVisibleOnMinimap(state, 'claro-bosque'), true);
+  assert.strictEqual(Logic.secretsFoundCount(state), 1);
+  const claim = Logic.claimSecret(state, 'claro-bosque');
+  assert.strictEqual(claim.ok, true);
+  assert.strictEqual(claim.gained, 240); // factor 240 × Foro (1) × mult. 1
+  assert.strictEqual(Logic.claimSecret(state, 'claro-bosque').ok, false);
+  // La recompensa escala con la mejor zona desbloqueada.
+  state.zones.directo.unlocked = true;
+  assert.strictEqual(Logic.secretReward(state, 'cueva-cascada'), 650 * 20);
+  // Logro y frase de explorador.
+  const unlocks = Logic.checkUnlocks(state);
+  assert.ok(unlocks.achievements.some((a) => a.id === 'primer-secreto'));
+  assert.ok(unlocks.phrases.some((phrase) => phrase.id === 'secreto'));
+  // Nueva temporada: cofre repuesto, descubrimiento permanente.
+  DATA.ZONES.forEach((z) => {
+    state.zones[z.id].unlocked = true;
+    state.zones[z.id].cleared = true;
+    state.zones[z.id].taken = '1'.repeat(z.count);
+  });
+  assert.strictEqual(Logic.newSeason(state).ok, true);
+  assert.strictEqual(Logic.secretVisibleOnMinimap(state, 'claro-bosque'), true);
+  assert.strictEqual(Logic.claimSecret(state, 'claro-bosque').ok, true);
+});
+
+test('mirador oculto: a pie no se sube, con el salto sí', () => {
+  const secret = DATA.SECRETS.find((entry) => entry.id === 'mirador-dorado');
+  const feature = Terrain.secretFeature(secret.id);
+  const apex = 10.3 * 10.3 / (2 * 18);
+  assert.ok(Terrain.heightAt(secret.x, secret.y) - feature.baseH > 2.2);
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+    const footX = secret.x + dx * (secret.r + 26);
+    const footY = secret.y + dy * (secret.r + 26);
+    const edgeX = secret.x + dx * (secret.r - 26);
+    const edgeY = secret.y + dy * (secret.r - 26);
+    assert.strictEqual(
+      Terrain.canStepTo(edgeX, edgeY, Terrain.heightAt(footX, footY)), false);
+    assert.ok(Terrain.heightAt(footX, footY) + apex >
+      Terrain.heightAt(edgeX, edgeY));
+  });
+  // Claro y cueva: suelo amable, se llega caminando.
+  ['claro-bosque', 'cueva-cascada'].forEach((id) => {
+    const entry = DATA.SECRETS.find((secret2) => secret2.id === id);
+    const h = Terrain.heightAt(entry.x, entry.y);
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+      const edgeH = Terrain.heightAt(
+        entry.x + dx * entry.r, entry.y + dy * entry.r);
+      assert.ok(Math.abs(edgeH - h) < 1.2, id + ' explanada suave');
+    });
+  });
+});
+
+test('partida vieja sin quinta zona ni secretos migra sin perder progreso', () => {
+  const old = Logic.createInitialState(0);
+  delete old.zones.nocturno;
+  delete old.secretsFound;
+  delete old.secretsClaimed;
+  old.zones.foro.taken = '1'.repeat(200) + '0'.repeat(400);
+  old.zones.whatsapp.unlocked = true;
+  old.keys = 2;
+  old.risas = 5000;
+  const restored = Logic.sanitizeState(old, 0);
+  assert.strictEqual(Logic.zoneCollected(restored, 'foro'), 200);
+  assert.strictEqual(restored.zones.whatsapp.unlocked, true);
+  assert.strictEqual(restored.zones.nocturno.unlocked, false);
+  assert.strictEqual(restored.zones.nocturno.taken.length, 900);
+  assert.deepStrictEqual(restored.secretsFound, {});
+  assert.deepStrictEqual(restored.secretsClaimed, {});
+  assert.strictEqual(restored.keys, 2);
+  assert.strictEqual(restored.risas, 5000);
+  // Ids de secreto inventados se sanean; cobrado implica descubierto.
+  const dirty = JSON.parse(JSON.stringify(restored));
+  dirty.secretsFound = { inventado: true };
+  dirty.secretsClaimed = { 'cueva-cascada': true, otro: true };
+  const clean = Logic.sanitizeState(dirty, 0);
+  assert.deepStrictEqual(clean.secretsFound, { 'cueva-cascada': true });
+  assert.deepStrictEqual(clean.secretsClaimed, { 'cueva-cascada': true });
+});
+
 
 console.log('\n' + passed + ' pruebas superadas.');

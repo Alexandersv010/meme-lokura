@@ -1,5 +1,7 @@
 /*
- * Meme lokura — relieve y forma orgánica del mapa (v0.6.0).
+ * Meme lokura — relieve y forma orgánica del mapa (v0.6.0,
+ * ampliado en el paquete v0.10.0: isla más grande con penínsulas,
+ * quinta zona al este y rincones ocultos).
  *
  * Módulo puro (sin DOM ni Three.js): define la isla de contorno
  * irregular, las zonas como lóbulos redondeados, la altura del
@@ -42,14 +44,36 @@
   }
 
   // ---------- Isla ----------
-  // Meseta redondeada que contiene el rectángulo lógico completo
-  // (zonas en ±1520/±1140) con margen, y cae en acantilado al agua.
-  const ISLAND = { halfW: 1720, halfH: 1340, radius: 620, margin: 18 };
+  // Mapa grande v0.10.0: meseta principal más ancha que la v0.6.0
+  // (1720×1340 → 1900×1500 de semiejes) unida a cuatro penínsulas
+  // orgánicas: este (quinta zona 🌙 Modo nocturno), noroeste (claro
+  // oculto tras el bosque), suroeste (cueva tras la cascada),
+  // noreste (mirador oculto en mesa alta) y sureste (playa). La unión de SDF mantiene un
+  // solo contorno con acantilado al agua; las 4 zonas clásicas y
+  // sus memes no se mueven ni un píxel.
+  const ISLAND = { halfW: 1900, halfH: 1500, radius: 700, margin: 18 };
+  const PENINSULAS = [
+    { id: 'este', x: 2080, y: 120, halfW: 640, halfH: 780, radius: 540 },
+    { id: 'noroeste', x: -1880, y: -1280, r: 640 },
+    { id: 'suroeste', x: -1820, y: 1280, r: 620 },
+    { id: 'sureste', x: 1750, y: 1280, r: 520 },
+    { id: 'noreste', x: 1680, y: -1240, r: 560 }
+  ];
   const WATER_Y = -2.6; // cota del agua decorativa (metros)
 
   function islandSDF(x, y) {
-    return roundedRectSDF(x, y, ISLAND.halfW, ISLAND.halfH, ISLAND.radius) +
+    let sdf = roundedRectSDF(x, y, ISLAND.halfW, ISLAND.halfH, ISLAND.radius) +
       wobble(x, y, 19, 3, 1.3, 11, 7, 0.4);
+    PENINSULAS.forEach((pen, i) => {
+      const dx = x - pen.x;
+      const dy = y - pen.y;
+      const shape = pen.r
+        ? Math.hypot(dx, dy) - pen.r
+        : roundedRectSDF(dx, dy, pen.halfW, pen.halfH, pen.radius);
+      sdf = Math.min(sdf,
+        shape + wobble(dx, dy, 15, 3, 0.9 + i * 1.7, 9, 6, 0.4 + i));
+    });
+    return sdf;
   }
   const insideIsland = (x, y, margin) =>
     islandSDF(x, y) <= -(margin === undefined ? ISLAND.margin : margin);
@@ -77,7 +101,7 @@
   // redondeado más grande: contiene todos sus memes, deja pasillos
   // entre zonas y no se solapa con los demás lóbulos ni con el hub.
   const ZONE_LOBE = { halfW: 655, halfH: 495, radius: 330 };
-  const ZONE_ELEVATION = { foro: 2.3, whatsapp: 1.25, parati: -1.5, directo: 3.1 };
+  const ZONE_ELEVATION = { foro: 2.3, whatsapp: 1.25, parati: -1.5, directo: 3.1, nocturno: 1.9 };
   const HUB_ELEVATION = 0.85;
 
   function zoneCenter(zone) {
@@ -88,7 +112,10 @@
     const dx = x - c.x;
     const dy = y - c.y;
     const phase = zone.seed % 7;
-    return roundedRectSDF(dx, dy, ZONE_LOBE.halfW, ZONE_LOBE.halfH, ZONE_LOBE.radius) +
+    // La quinta zona trae su propio lóbulo (más estrecho y alto);
+    // las clásicas comparten el de siempre.
+    const lobe = zone.lobe || ZONE_LOBE;
+    return roundedRectSDF(dx, dy, lobe.halfW, lobe.halfH, lobe.radius) +
       wobble(dx, dy, 15, 3, phase, 9, 6, phase * 1.7);
   }
   const insideZone = (zone, x, y) => zoneSDF(zone, x, y) <= 0;
@@ -120,7 +147,19 @@
     [{ x: 0, y: 90 }, { x: -300, y: 190 }, { x: -620, y: 310 },
      { x: -960, y: 570 }],
     [{ x: 0, y: 90 }, { x: 300, y: 190 }, { x: 620, y: 310 },
-     { x: 960, y: 570 }]
+     { x: 960, y: 570 }],
+    // Sendero este a la quinta zona, por el pasillo entre WhatsApp
+    // y Directo (sin tocar sus lóbulos ni las terrazas de 960,±215).
+    [{ x: 0, y: 90 }, { x: 420, y: 70 }, { x: 900, y: 55 },
+     { x: 1400, y: 80 }, { x: 1780, y: 105 }, { x: 2150, y: 120 }]
+  ];
+  // Pistas ambientales hacia los rincones ocultos: hierba pisada que
+  // se pierde antes de llegar. NO salen en el minimapa ni llevan
+  // baldosas: solo tiñen el terreno muy ligeramente.
+  const HINT_PATHS = [
+    [{ x: -1300, y: -980 }, { x: -1520, y: -1080 }, { x: -1700, y: -1200 }],
+    [{ x: -1300, y: 980 }, { x: -1500, y: 1100 }, { x: -1660, y: 1220 }],
+    [{ x: 1280, y: -980 }, { x: 1480, y: -1120 }, { x: 1600, y: -1220 }]
   ];
   // Muestreo Catmull-Rom de un sendero (para render y minimapa).
   function pathSamples(points, perSegment) {
@@ -145,14 +184,17 @@
     return out;
   }
   const ALL_PATH_SAMPLES = PATHS.flatMap((p) => pathSamples(p, 16));
-  function pathDistance(x, y) {
+  const ALL_HINT_SAMPLES = HINT_PATHS.flatMap((p) => pathSamples(p, 12));
+  function samplesDistance(samples, x, y) {
     let best = Infinity;
-    for (const p of ALL_PATH_SAMPLES) {
+    for (const p of samples) {
       const d = Math.hypot(x - p.x, y - p.y);
       if (d < best) best = d;
     }
     return best;
   }
+  const pathDistance = (x, y) => samplesDistance(ALL_PATH_SAMPLES, x, y);
+  const hintPathDistance = (x, y) => samplesDistance(ALL_HINT_SAMPLES, x, y);
 
   // ---------- Altura del terreno (metros) ----------
   // Colinas suaves de fondo + meseta del hub + cota propia de cada
@@ -179,6 +221,13 @@
   }
   // Cota de la base de cada terraza (sin la propia terraza).
   TERRACES.forEach((t) => { t.baseH = baseHeightAt(t.x, t.y); });
+  // Rincones ocultos: claro y cueva se aplanan (suelo amable para
+  // el cofre y la poza); el mirador es una mesa de salto como las
+  // terrazas (borde abrupto, solo se aterriza saltando).
+  const SECRET_FEATURES = (DATA.SECRETS || []).map((secret) =>
+    Object.assign({}, secret, { baseH: baseHeightAt(secret.x, secret.y) }));
+  const secretFeature = (id) =>
+    SECRET_FEATURES.find((f) => f.id === id) || null;
 
   function heightAt(x, y) {
     let h = baseHeightAt(x, y);
@@ -197,6 +246,23 @@
       const f = smoothstep(t.r, t.r - 20, d);
       const dome = 0.12 * Math.max(0, 1 - (d / t.r) * (d / t.r));
       h = lerp(h, t.baseH + t.height + dome, f);
+    });
+    SECRET_FEATURES.forEach((secret) => {
+      const d = Math.hypot(x - secret.x, y - secret.y);
+      if (secret.mesaHeight) {
+        // Delantal + mesa abrupta, igual que una terraza de salto.
+        if (d < secret.r + 200) {
+          h = lerp(h, secret.baseH, smoothstep(secret.r + 200, secret.r + 45, d));
+        }
+        if (d < secret.r + 30) {
+          const f = smoothstep(secret.r, secret.r - 20, d);
+          const dome = 0.12 * Math.max(0, 1 - (d / secret.r) * (d / secret.r));
+          h = lerp(h, secret.baseH + secret.mesaHeight + dome, f);
+        }
+      } else if (d < secret.r + 160) {
+        // Claro/cueva: explanada suave alrededor del cofre.
+        h = lerp(h, secret.baseH, smoothstep(secret.r + 160, secret.r * 0.55, d));
+      }
     });
     // Acantilado perimetral: empieza fuera del borde jugable.
     const sdf = islandSDF(x, y);
@@ -230,12 +296,12 @@
   }
 
   return {
-    ISLAND, WATER_Y, ZONE_LOBE, ZONE_ELEVATION, HUB_ELEVATION,
-    TERRACES, PATHS, MAX_STEP,
+    ISLAND, PENINSULAS, WATER_Y, ZONE_LOBE, ZONE_ELEVATION, HUB_ELEVATION,
+    TERRACES, PATHS, HINT_PATHS, SECRET_FEATURES, secretFeature, MAX_STEP,
     clamp, lerp, smoothstep, roundedRectSDF,
     islandSDF, insideIsland, clampToIsland,
     zoneCenter, zoneSDF, insideZone, zoneAt,
-    terraceAt, pathSamples, pathDistance,
+    terraceAt, pathSamples, pathDistance, hintPathDistance,
     baseHeightAt, heightAt, canStepTo, contourPoints
   };
 });
